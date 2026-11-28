@@ -212,7 +212,7 @@ def main() -> None:
 
     for path in (args.movies, args.credits):
         if not path.exists():
-            raise SystemExit(f"File non trovato: {path}\nScarica il dataset da Kaggle e mettilo in dataset/.")
+            raise SystemExit(f"File non trovato: {path}\nControlla se il dataset è presente/.")
 
     meta = run(args.movies, args.credits, args.out_dir, args.model, args.catalog_only)
     print(f"Catalogo: {meta['count']} film, versione {meta['version']}, dim embedding: {meta['dim']}")
