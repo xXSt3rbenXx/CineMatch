@@ -6,7 +6,7 @@ from app.templating import templates
 
 router = APIRouter()
 
-
+#Da qui deve partire una richiesta all'ai service contenente l'id del film e la lista dei film già in watchlist (da non consigliare nuovamente) oltre alla gestione dell'errore
 # "What do you like?": l'utente sceglie un film, l'AI troverà quelli simili.
 # Aperta a tutti: il login serve solo per salvare i consigli nella watchlist.
 @router.get("/similar", response_class=HTMLResponse)
