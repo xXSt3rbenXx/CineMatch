@@ -1,8 +1,8 @@
 """Toni del quiz: chiavi fisse (usate dal Core), frasi scelte e provate qui.
 
-Ogni tono e' l'embedding della sua frase (o la media dei vettori, se le frasi sono piu' di una).
-Gli embedding dei film sono normalizzati e fissi, quindi lo score di ogni film per ogni tono si
-calcola una sola volta all'avvio. La media dei vettori equivale alla media delle similarita'.
+Ogni tono e' l'embedding della sua frase (o la media normalizzata dei vettori, se le frasi
+sono piu' di una). Gli embedding dei film sono normalizzati e fissi, quindi lo score di ogni
+film per ogni tono si calcola una sola volta all'avvio.
 """
 from __future__ import annotations
 
@@ -12,8 +12,6 @@ import numpy as np
 
 from app.catalog import Catalog
 
-# Proposta iniziale (keywords verificate sul catalogo). Per aggiungere una seconda frase a un tono
-# basta aggiungerla alla lista: si usa la media dei vettori.
 TONE_PHRASES: dict[str, list[str]] = {
     "light": [
         "A group of friends get into hilarious misadventures on a road trip. "
@@ -49,6 +47,11 @@ TONE_PHRASES: dict[str, list[str]] = {
 Encoder = Callable[[Sequence[str]], np.ndarray]
 
 
+def _normalize_rows(mat: np.ndarray) -> np.ndarray:
+    norms = np.linalg.norm(mat, axis=-1, keepdims=True)
+    return mat / np.maximum(norms, 1e-12)
+
+
 def load_sentence_encoder(model_name: str) -> Encoder:
     """Codificatore reale (Sentence-Transformers). L'import e' tardivo: e' pesante e nei test non serve."""
     from sentence_transformers import SentenceTransformer
@@ -56,29 +59,39 @@ def load_sentence_encoder(model_name: str) -> Encoder:
     model = SentenceTransformer(model_name)
 
     def encode(texts: Sequence[str]) -> np.ndarray:
-        return model.encode(list(texts), normalize_embeddings=True, convert_to_numpy=True,
-                            show_progress_bar=False)
+        return model.encode(
+            list(texts),
+            normalize_embeddings=True,
+            convert_to_numpy=True,
+            show_progress_bar=False,
+        )
 
     return encode
 
 
 def encode_tones(encode: Encoder) -> dict[str, np.ndarray]:
-    """Un vettore per tono: l'embedding della frase o la media dei vettori delle frasi."""
-    vectors = {}
+    """Un vettore normalizzato per tono: l'embedding della frase o la media delle frasi."""
+    vectors: dict[str, np.ndarray] = {}
     for key, phrases in TONE_PHRASES.items():
+        if not phrases:
+            raise ValueError(f"Nessuna frase definita per il tono '{key}'")
         embedded = np.asarray(encode(phrases), dtype=np.float32)
-        vectors[key] = embedded.mean(axis=0)
+        if embedded.ndim == 1:
+            embedded = embedded[None, :]
+        mean_vec = embedded.mean(axis=0, keepdims=True)
+        vectors[key] = _normalize_rows(mean_vec)[0].astype(np.float32)
     return vectors
 
 
 def compute_tone_scores(catalog: Catalog, tone_vectors: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     """Score (cosine similarity) di ogni film per ogni tono, calcolato una sola volta."""
-    scores = {}
+    scores: dict[str, np.ndarray] = {}
+    expected_dim = catalog.embeddings.shape[1]
     for key, vector in tone_vectors.items():
-        if vector.shape[0] != catalog.embeddings.shape[1]:
+        if vector.shape[0] != expected_dim:
             raise ValueError(
                 f"Il tono '{key}' ha dimensione {vector.shape[0]} ma gli embedding del catalogo "
-                f"{catalog.embeddings.shape[1]}: il modello non coincide con quello del catalogo"
+                f"{expected_dim}: il modello non coincide con quello del catalogo"
             )
         scores[key] = (catalog.embeddings @ vector).astype(np.float32)
     return scores
@@ -92,12 +105,17 @@ def tone_report(catalog: Catalog, encode: Encoder, top: int = 15, too_close: flo
     for key, s in scores.items():
         order = np.lexsort((catalog.ids, -catalog.vote_counts, -s))[:top]
         tops[key] = [
-            {"id": int(catalog.ids[i]), "title": catalog.titles[i], "year": int(catalog.years[i]),
-             "genres": catalog.genre_strings[i], "score": round(float(s[i]), 3)}
+            {
+                "id": int(catalog.ids[i]),
+                "title": catalog.titles[i],
+                "year": int(catalog.years[i]),
+                "genres": catalog.genre_strings[i],
+                "score": round(float(s[i]), 3),
+            }
             for i in order
         ]
     keys = list(vectors)
-    unit = {k: v / max(np.linalg.norm(v), 1e-12) for k, v in vectors.items()}
-    pairs = [(a, b, round(float(unit[a] @ unit[b]), 3)) for n, a in enumerate(keys) for b in keys[n + 1:]]
+    unit = {k: v / max(float(np.linalg.norm(v)), 1e-12) for k, v in vectors.items()}
+    pairs = [(a, b, round(float(unit[a] @ unit[b]), 3)) for n, a in enumerate(keys) for b in keys[n + 1 :]]
     pairs.sort(key=lambda p: -p[2])
     return {"top": tops, "pairs": pairs, "too_close": [p for p in pairs if p[2] > too_close]}

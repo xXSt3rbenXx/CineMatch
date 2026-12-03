@@ -9,4 +9,33 @@
   {% elif movie_id %}
     <p class="notice">Movie not found.</p>
   {% endif %}
+
+
+{% if ai_error %}
+    <p class="notice" role="alert">{{ ai_error }}</p>
+  {% endif %}
+  {% if recommendations %}
+    <section class="recommendations">
+      <h2>Similar movies</h2>
+      <div class="movies-grid">
+        {% for item in recommendations %}
+          {% set m = item.movie %}
+          <article class="movie-card">
+            <img src="/poster/{{ m.id }}" alt="{{ m.title }} poster" loading="lazy">
+            <div class="movie-info">
+              <h3><a href="/similar?movie={{ m.id }}">{{ m.title }}</a></h3>
+              <p class="movie-meta">
+                {% if m.year %}{{ m.year }}{% endif %}
+                {% if m.runtime %} &middot; {{ m.runtime }} min{% endif %}
+              </p>
+              {% if m.genres %}<p class="movie-genres">{{ m.genres }}</p>{% endif %}
+              {% if item.score is not none %}
+                <p class="movie-score">Similarity: {{ "%.0f"|format(item.score * 100) }}%</p>
+              {% endif %}
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
 {% endblock %}

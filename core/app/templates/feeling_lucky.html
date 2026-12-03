@@ -1,9 +1,171 @@
 {% extends "base.html" %}
-{% block header_title %}<span class="page-title">Feeling lucky</span>{% endblock %}
 
 {% block content %}
-  <p class="notice">
-    Coming soon: a few quick questions to find your movie for tonight.<br>
-    <a href="/">Back to home</a>
-  </p>
+<link rel="stylesheet" href="{{ url_for('static', path='css/feeling_lucky.css') }}">
+
+<section class="feeling-lucky-page">
+  <header class="page-header">
+    <h1>Feeling Lucky</h1>
+    <p>Answer a few optional questions, pick the mood you are looking for, and get instant recommendations.</p>
+  </header>
+
+  <form method="get" action="/feeling-lucky" class="quiz-form">
+    <!-- 1. Tono / Atmosfera (usato da QuizStrategy per ordinare tramite cosine similarity) -->
+    <fieldset class="quiz-step">
+      <legend>1. What kind of tone or vibe are you looking for?</legend>
+      <div class="tone-options">
+        {% set tones = [
+          ("adrenaline", "Adrenaline & Fast-Paced", "High stakes, action, tension, and non-stop momentum"),
+          ("feel_good", "Feel-Good & Lighthearted", "Warm, uplifting, funny, or comforting stories"),
+          ("dark", "Dark & Gritty", "Bleak atmospheres, crime, psychological tension, or horror"),
+          ("thought_provoking", "Thought-Provoking & Deep", "Complex themes, drama, mysteries, or mind-bending plots"),
+          ("romantic", "Romantic & Emotional", "Love stories, passion, and heartfelt relationships"),
+          ("epic", "Epic & Adventurous", "Grand worlds, journeys, fantasy, or sci-fi spectacles")
+        ] %}
+        {% for tone_key, tone_label, tone_desc in tones %}
+          <label class="tone-card">
+            <input
+              type="radio"
+              name="tone"
+              value="{{ tone_key }}"
+              {% if selected_tone == tone_key or (not selected_tone and loop.first) %}checked{% endif %}
+              required
+            >
+            <span class="tone-title">{{ tone_label }}</span>
+            <small class="tone-desc">{{ tone_desc }}</small>
+          </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <!-- 2. Generi (opzionali) -->
+    <fieldset class="quiz-step">
+      <legend>2. Preferred genres (optional)</legend>
+      <div class="genre-options">
+        {% set available_genres = [
+          "Action", "Adventure", "Animation", "Comedy", "Crime",
+          "Documentary", "Drama", "Family", "Fantasy", "History",
+          "Horror", "Music", "Mystery", "Romance", "Science Fiction",
+          "Thriller", "War", "Western"
+        ] %}
+        {% for g in available_genres %}
+          <label class="genre-pill">
+            <input
+              type="checkbox"
+              name="genres"
+              value="{{ g }}"
+              {% if g in selected_genres %}checked{% endif %}
+            >
+            <span>{{ g }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <!-- 3. Periodo di uscita (opzionale) -->
+    <fieldset class="quiz-step">
+      <legend>3. Release period (optional)</legend>
+      <div class="range-inputs">
+        <label>
+          From year
+          <input
+            type="number"
+            name="year_min"
+            min="1915"
+            max="2026"
+            placeholder="e.g. 1995"
+            value="{{ year_min if year_min is not none else '' }}"
+          >
+        </label>
+        <label>
+          To year
+          <input
+            type="number"
+            name="year_max"
+            min="1915"
+            max="2026"
+            placeholder="e.g. 2024"
+            value="{{ year_max if year_max is not none else '' }}"
+          >
+        </label>
+      </div>
+    </fieldset>
+
+    <!-- 4. Durata massima (opzionale) -->
+    <fieldset class="quiz-step">
+      <legend>4. How much time do you have? (optional)</legend>
+      <div class="runtime-input">
+        <label>
+          Max runtime (minutes)
+          <select name="max_runtime">
+            <option value="" {% if max_runtime is none %}selected{% endif %}>Any length</option>
+            <option value="95" {% if max_runtime == 95 %}selected{% endif %}>Short (&le; 95 min)</option>
+            <option value="120" {% if max_runtime == 120 %}selected{% endif %}>Standard (&le; 2 hours)</option>
+            <option value="150" {% if max_runtime == 150 %}selected{% endif %}>Long (&le; 2h 30m)</option>
+            <option value="240" {% if max_runtime == 240 %}selected{% endif %}>Epic (&le; 4 hours)</option>
+          </select>
+        </label>
+      </div>
+    </fieldset>
+
+    <div class="quiz-actions">
+      <button type="submit" class="btn-primary">Get Recommendations</button>
+      <a href="/feeling-lucky" class="btn-secondary">Reset</a>
+    </div>
+  </form>
+
+  <!-- Gestione errore AI Service (degradazione controllata) -->
+  {% if ai_error %}
+    <div class="alert alert-error" role="alert">
+      {{ ai_error }}
+    </div>
+  {% endif %}
+
+  <!-- Avviso filtri allentati (durata -> anni -> generi) -->
+  {% if relaxed_filters %}
+    <div class="alert alert-info" role="status">
+      Too few movies matched all your filters, so we automatically relaxed:
+      <strong>{{ relaxed_filters | join(", ") }}</strong>.
+    </div>
+  {% endif %}
+
+  <!-- Risultati -->
+  {% if submitted and not ai_error %}
+    <section class="results-section">
+      <h2>Recommended for you ({{ recommendations | length }})</h2>
+
+      {% if recommendations %}
+        <div class="movies-grid">
+          {% for item in recommendations %}
+            {% set m = item.movie %}
+            <article class="movie-card">
+              <img
+                src="/poster/{{ m.id }}"
+                alt="{{ m.title }} poster"
+                loading="lazy"
+              >
+              <div class="movie-info">
+                <h3>
+                  <a href="/similar?movie={{ m.id }}">{{ m.title }}</a>
+                </h3>
+                <p class="movie-meta">
+                  {% if m.year %}{{ m.year }}{% endif %}
+                  {% if m.runtime %} &middot; {{ m.runtime }} min{% endif %}
+                </p>
+                {% if m.genres %}
+                  <p class="movie-genres">{{ m.genres }}</p>
+                {% endif %}
+                {% if item.score is not none %}
+                  <p class="movie-score">Tone match: {{ "%.0f"|format(item.score * 100) }}%</p>
+                {% endif %}
+              </div>
+            </article>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p>No movies found for this combination.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+</section>
 {% endblock %}
