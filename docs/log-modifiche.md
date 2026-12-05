@@ -260,3 +260,30 @@ File: `index.html`, `feeling_lucky.html`, `recommend.css`. 128 test verdi.
 ### 23. Altro: larghezza della pagina delle statistiche
 
 `core/app/static/css/stats.css`: la griglia della pagina `/stats` passa da 900 a 1200 px di larghezza massima. Non riguarda l'AI.
+
+### 24. Script: finto AI per provare le pagine dei consigli
+
+Nuovo `scripts/fake_ai.py` (il "finto AI con lo stesso formato" del contratto, §7): un piccolo servizio FastAPI con `GET /health` e `POST /recommend`, per vedere le pagine dei consigli senza il modello.
+
+- **similar**: prima i film con più generi in comune con quello scelto, poi i più votati, fino a `limit`;
+- **quiz**: filtri e allentamento veri come nel contratto (durata, anni, generi), con `exact_count`, `relaxed_filters` e `applied`; al posto del tono ordina per voti;
+- percentuali finte, che scendono con la posizione; 404 per un film inesistente, 422 per tono, generi o anni non validi.
+
+Si avvia dalla cartella principale, con il Python del Core, sulla porta dove il Core cerca l'AI:
+```
+core\.venv\Scripts\python -m uvicorn --app-dir scripts fake_ai:app --port 8001
+```
+Non sostituisce l'AI vero: serve solo a provare il Core.
+
+### 25. Core: rifiniture delle pagine dei consigli, login che riporta alla pagina
+
+- **Percentuale di somiglianza**: un bollino con fondo arancio tenue accanto alla durata (`.meta.match` in `card.css`), diverso dalle pillole dei generi e da "Details", così non sembra cliccabile.
+- **Filtri allentati come pillole**: al posto della frase lunga, "Only 6 movies matched all your answers. We widened:" e sotto i filtri allentati come pillole arancio (es. `1980s – 2000s`, `Any length`), nello stesso ordine e con le stesse parole delle risposte in cima. In `quiz.py` la nuova `runtime_text` è condivisa da `answers_summary` e `widened_pills` (che sostituisce `widened_text`).
+- **Nota "show them"** sui film della watchlist: spostata in fondo, dopo i film trovati allentando i filtri.
+- **Interruttore della watchlist**: ora dice **"Hide movies already in my watchlist"** ed è acceso di default (il parametro `include_watchlist=true` resta lo stesso, cambiano solo scritta e verso). Sta sotto il primo titolo dei risultati: in similar sotto "Movies like *x*", nel quiz sotto "Matches all your answers" / "Recommended for you" oppure, se non ci sono film esatti, sotto le pillole dei filtri allentati. A ogni clic i consigli si ricaricano, quindi spariscono anche i film salvati nel frattempo (scelta voluta: con il cuore la scheda resta, così un clic sbagliato si annulla).
+- **"Try different answers" e "Choose another movie"**: pulsanti piccoli come "Details", centrati sotto le risposte o il film scelto (classe `.results-controls` in `recommend.css`, al posto di `.quiz-again` e `.similar-actions`).
+- **Similar**: sopra il film scelto un piccolo "Your pick"; il titolo dei risultati diventa "Movies like *x*" (prima "Because you like *x*" e "Similar movies").
+- **Invito al login** da non loggati: stessa frase di prima, ma con le misure dell'interruttore (classe `login-notice`), senza il grande spazio di `.notice`.
+- **Log in e Register che riportano alla pagina**: anche i link dell'header (e "Register"/"Log in" sotto i form) passano `next_url`, così dopo l'accesso o la registrazione si torna ai consigli del quiz invece che alla home. La route `POST /register` accetta `next_url`, controllato con `safe_next` come il login. Dalla home, dal login e dalla registrazione i link restano senza `next_url`.
+
+File: `quiz.py`, `routers/recommend.py`, `routers/auth.py`, `base.html`, `login.html`, `register.html`, `feeling_lucky.html`, `similar.html`, `partials/recommendations.html`, `partials/watchlist_toggle.html`, `card.css`, `forms.css`, `recommend.css`, test. 132 test verdi.

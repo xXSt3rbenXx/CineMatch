@@ -1,13 +1,14 @@
-{# Interruttore "Show movies from my watchlist" dei consigli, solo da loggati (spento di default).
-   È un link alla stessa pagina con o senza include_watchlist: a ogni clic i consigli si ricaricano #}
+{# Interruttore "Hide movies already in my watchlist" dei consigli, solo da loggati (acceso di default).
+   È un link alla stessa pagina con o senza include_watchlist: a ogni clic i consigli si ricaricano,
+   quindi spariscono anche i film salvati nel frattempo. Acceso = include_watchlist assente #}
 {% if saved_ids is not none %}
   {% if include_watchlist %}
     {% set toggle_url = request.url.remove_query_params("include_watchlist") %}
   {% else %}
     {% set toggle_url = request.url.include_query_params(include_watchlist="true") %}
   {% endif %}
-  <a href="{{ toggle_url }}" class="watchlist-toggle" role="switch" aria-checked="{{ 'true' if include_watchlist else 'false' }}">
+  <a href="{{ toggle_url }}" class="watchlist-toggle" role="switch" aria-checked="{{ 'false' if include_watchlist else 'true' }}">
     <span class="switch" aria-hidden="true"></span>
-    Show movies from my watchlist
+    Hide movies already in my watchlist
   </a>
 {% endif %}

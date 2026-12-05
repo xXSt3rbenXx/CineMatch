@@ -6,15 +6,13 @@
 
   {# ---------- Risultati ---------- #}
 
-  {# Le risposte in breve; sotto, su righe proprie, il pulsante per cambiarle e l'interruttore della watchlist #}
+  {# Le risposte in breve e sotto il pulsante per cambiarle #}
   <div class="quiz-summary">
     {% for answer in summary %}<span class="chip">{{ answer }}</span>{% endfor %}
   </div>
-  <div class="quiz-again">
+  <div class="results-controls">
     <a href="{{ request.url.include_query_params(edit='true') }}" class="pill-button">{{ icon("dice") }} Try different answers</a>
   </div>
-
-  {% include "partials/watchlist_toggle.html" %}
 
   {% if ai_error %}
     <p class="notice" role="alert">{{ ai_error }}</p>
@@ -26,32 +24,42 @@
 
     {% if exact %}
       <h2 class="zone-title">{{ "Matches all your answers" if widened_movies else "Recommended for you" }}</h2>
+      {# L'interruttore della watchlist sta sotto il primo titolo dei risultati #}
+      {% include "partials/watchlist_toggle.html" %}
       {% with recommendations = exact %}{% include "partials/recommendations.html" %}{% endwith %}
     {% endif %}
 
     {% if relaxed_filters %}
       <div class="widened">
+        {# Una frase corta e i filtri allentati come pillole, da confrontare con le risposte in cima #}
         {% if widened_movies %}
           <h2 class="zone-title">Expanding your search a bit</h2>
           <p class="quiz-note">
             {{ "Only " ~ exact|length if exact else "No" }} {{ "movie" if exact|length == 1 else "movies" }}
-            matched all your answers, so we {{ widened }}.
+            matched all your answers. We widened:
           </p>
         {% else %}
-          <p class="quiz-note">Not enough movies matched all your answers, so we {{ widened }}.</p>
+          <p class="quiz-note">Not enough movies matched all your answers. We widened:</p>
         {% endif %}
+        <div class="quiz-summary">
+          {% for pill in widened %}<span class="chip widened-chip">{{ pill }}</span>{% endfor %}
+        </div>
 
-        {# I film della watchlist sono stati tolti prima di filtrare: forse alcuni rispettavano tutte le risposte #}
-        {% if excluded_watchlist %}
-          <p class="quiz-note">
-            Some movies that match all your answers may already be in your watchlist:
-            <a href="{{ request.url.include_query_params(include_watchlist='true') }}">show them</a>.
-          </p>
-        {% endif %}
+        {# Nessun film esatto: l'interruttore va qui, prima dei film trovati allentando i filtri #}
+        {% if not exact %}{% include "partials/watchlist_toggle.html" %}{% endif %}
 
         {% with recommendations = widened_movies, hide_login_notice = exact|length > 0 %}
           {% include "partials/recommendations.html" %}
         {% endwith %}
+
+        {# In fondo, come nota finale: i film della watchlist sono stati tolti prima di filtrare,
+           forse alcuni rispettavano tutte le risposte #}
+        {% if excluded_watchlist %}
+          <p class="quiz-note watchlist-note">
+            Some movies that match all your answers may already be in your watchlist:
+            <a href="{{ request.url.include_query_params(include_watchlist='true') }}">show them</a>.
+          </p>
+        {% endif %}
       </div>
     {% endif %}
   {% endif %}

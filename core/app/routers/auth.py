@@ -11,14 +11,19 @@ router = APIRouter()
 
 
 @router.get("/register", response_class=HTMLResponse)
-def register_page(request: Request):
+def register_page(request: Request, next_url: str = "/"):
+    # next_url: la pagina dove tornare dopo la registrazione, come per il login
     return templates.TemplateResponse(
-        request, "register.html", {"title": "Register", "error": None}
+        request, "register.html", {"title": "Register", "error": None, "next_url": safe_next(next_url)}
     )
 
-
 @router.post("/register", response_class=HTMLResponse)
-def register(request: Request, username: str = Form(...), password: str = Form(...)):
+def register(
+    request: Request,
+    username: str = Form(...),
+    password: str = Form(...),
+    next_url: str = Form("/"),
+):
     username = username.strip()
 
     # Controlli lato server (quelli del browser si possono aggirare)
@@ -40,13 +45,13 @@ def register(request: Request, username: str = Form(...), password: str = Form(.
         return templates.TemplateResponse(
             request,
             "register.html",
-            {"title": "Register", "error": error},
+            {"title": "Register", "error": error, "next_url": safe_next(next_url)},
             status_code=400,
         )
 
     # Dopo la registrazione l'utente è già loggato
     request.session["user_id"] = user_id
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(safe_next(next_url), status_code=303)
 
 
 @router.get("/login", response_class=HTMLResponse)

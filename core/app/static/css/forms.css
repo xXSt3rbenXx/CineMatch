@@ -227,7 +227,7 @@ option::checkmark {
   cursor: default;
 }
 
-/* Interruttore "Show movies from my watchlist" dei consigli: un link con dentro lo switch */
+/* Interruttore "Hide movies already in my watchlist" dei consigli: un link con dentro lo switch */
 .watchlist-toggle {
   display: flex;
   align-items: center;

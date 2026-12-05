@@ -138,37 +138,34 @@ def years_text(year_min: int | None, year_max: int | None) -> str:
     return f"{year_min} – {year_max}"
 
 
+# Durata da leggere: "Any length", "Up to 2 hours", "Up to 125 min"
+def runtime_text(runtime: int | None) -> str:
+    if runtime is None:
+        return "Any length"
+    return RUNTIME_OPTIONS.get(runtime, ("", f"Up to {runtime} min"))[1]
+
+
 # Le risposte in breve, per ricordarle sopra i risultati
 def answers_summary(answers: dict) -> list[str]:
-    runtime = answers["max_runtime"]
     return [
         TONES[answers["tone"]][0],
         " & ".join(answers["genres"]) or "Any genre",
         years_text(answers["year_min"], answers["year_max"]),
-        "Any length" if runtime is None else RUNTIME_OPTIONS.get(runtime, ("", f"Up to {runtime} min"))[1],
+        runtime_text(answers["max_runtime"]),
     ]
 
 
-# Cosa ha allentato l'AI, con i valori realmente usati (applied), es.
-# "allowed movies up to 150 min and widened the years to 1980 – 2019"
-def widened_text(relaxed_filters: list[str], applied: dict) -> str:
-    parts = []
-    for name in relaxed_filters:
-        if name == "runtime":
-            runtime = applied.get("max_runtime")
-            parts.append(f"allowed movies up to {runtime} min" if runtime else "allowed movies of any length")
+# I filtri allentati dall'AI, con i valori realmente usati (applied), scritti come le pillole
+# delle risposte e nello stesso ordine (generi, anni, durata), es. ["1970s – 1990s", "Any length"]
+def widened_pills(relaxed_filters: list[str], applied: dict) -> list[str]:
+    pills = []
+    for name in ("genres", "years", "runtime"):
+        if name not in relaxed_filters:
+            continue
+        if name == "genres":
+            pills.append("Any genre")
         elif name == "years":
-            first, last = applied.get("year_min"), applied.get("year_max")
-            if first is not None and last is not None:
-                parts.append(f"widened the years to {first} – {last}")
-            elif first is not None:
-                parts.append(f"included movies from {first} onwards")
-            elif last is not None:
-                parts.append(f"included movies up to {last}")
-            else:
-                parts.append("included movies from any era")
-        elif name == "genres":
-            parts.append("included all genres")
-    if len(parts) < 2:
-        return "".join(parts)
-    return ", ".join(parts[:-1]) + " and " + parts[-1]
+            pills.append(years_text(applied.get("year_min"), applied.get("year_max")))
+        else:
+            pills.append(runtime_text(applied.get("max_runtime")))
+    return pills

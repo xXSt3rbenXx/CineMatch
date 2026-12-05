@@ -7,7 +7,7 @@ import httpx
 from app.catalog import catalog_options, get_movie
 from app.config import AI_SERVICE_URL
 from app.database import get_watchlist_ids
-from app.quiz import RUNTIME_OPTIONS, TONES, answers_summary, clean_answers, pick_questions, widened_text
+from app.quiz import RUNTIME_OPTIONS, TONES, answers_summary, clean_answers, pick_questions, widened_pills
 from app.templating import get_current_user, templates
 
 router = APIRouter()
@@ -153,7 +153,7 @@ async def feeling_lucky(
             "recommendations": recommendations,
             "exact_count": exact_count,
             "relaxed_filters": relaxed_filters,
-            "widened": widened_text(relaxed_filters, applied),
+            "widened": widened_pills(relaxed_filters, applied),
             "ai_error": ai_error,
         },
     )

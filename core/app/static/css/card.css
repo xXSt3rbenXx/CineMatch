@@ -79,10 +79,15 @@
   color: var(--text-muted);
 }
 
-/* Percentuale di somiglianza nei consigli dell'AI */
+/* Percentuale di somiglianza: un bollino con fondo arancio tenue e senza bordo,
+   diverso dalle pillole dei generi e da "Details", così non sembra cliccabile */
 .meta.match {
-  color: var(--accent);
+  padding: 0.1rem 0.55rem;
+  background: rgba(240, 74, 35, 0.15);
+  border-radius: 999px;
+  font-size: 0.8rem;
   font-weight: 600;
+  color: var(--accent);
 }
 
 .card-tags {

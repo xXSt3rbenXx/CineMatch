@@ -23,6 +23,6 @@
       <button type="submit" class="button-primary">Log in</button>
     </form>
 
-    <p class="auth-switch">No account yet? <a href="/register">Register</a></p>
+    <p class="auth-switch">No account yet? <a href="/register{{ '?next_url=' ~ next_url | urlencode if next_url != '/' }}">Register</a></p>
   </div>
 {% endblock %}

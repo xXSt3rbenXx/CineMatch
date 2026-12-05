@@ -25,11 +25,40 @@
   text-decoration: none;
 }
 
-/* Nei consigli, sotto il film di partenza: "Choose another movie" */
-.similar-actions {
+/* Titoletto sopra il film di partenza, più piccolo dei titoli dei risultati */
+.pick-label {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* ---------- Comandi sopra i risultati (similar e quiz) ---------- */
+
+/* "Choose another movie" o "Try different answers", centrato. Più spazio sotto: lì iniziano i risultati */
+.results-controls {
   display: flex;
   justify-content: center;
-  margin-bottom: 1.25rem;
+  margin-bottom: 2rem;
+}
+
+/* Pulsante piccolo, come "Details": è un comando secondario, non deve pesare quanto i risultati */
+.results-controls .pill-button {
+  gap: 0.4rem;
+  padding: 0.3rem 0.85rem;
+  font-size: 0.8rem;
+}
+
+.results-controls .pill-button .icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* Invito al login sotto il titolo dei consigli: stesso posto e stesse misure dell'interruttore della watchlist
+   (.notice da solo ha 2.5rem sopra e sotto, pensati per i messaggi che stanno al posto di una lista) */
+.notice.login-notice {
+  margin: 0 0 1.25rem;
+  font-size: 0.9rem;
 }
 
 /* ---------- Feeling lucky: form ---------- */
@@ -433,15 +462,20 @@ input:focus-visible + .choice-body {
   text-align: center;
 }
 
+/* Pillole dei filtri allentati: bordo arancio, per distinguerle dalle risposte (grigie) */
+.widened-chip {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 /* I film trovati allentando i filtri, staccati da quelli esatti */
 .widened {
   margin-top: 2rem;
 }
 
-.quiz-again {
-  display: flex;
-  justify-content: center;
-  margin-bottom: 1.25rem;
+/* Nota finale sulla watchlist, staccata dall'ultimo film */
+.watchlist-note {
+  margin-top: 1.5rem;
 }
 
 @media (hover: hover) {

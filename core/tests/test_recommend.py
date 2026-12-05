@@ -44,7 +44,7 @@ def test_feeling_lucky_forwards_filters_and_shows_relaxed_notice():
             )
 
     assert response.status_code == 200
-    assert "allowed movies of any length" in response.text
+    assert '<span class="chip widened-chip">Any length</span>' in response.text
 
     mock_call.assert_awaited_once()
     sent_payload = mock_call.await_args.args[0]
@@ -107,7 +107,7 @@ def test_recommendations_heart_with_login(client):
     assert "to save these movies" not in similar
     assert "73% match" in lucky and 'action="/watchlist/remove"' in lucky
 
-# Da loggati la watchlist va in exclude_ids, a meno che non si accenda "Show movies from my watchlist"
+# Da loggati la watchlist va in exclude_ids, a meno che non si spenga "Hide movies already in my watchlist"
 def test_exclude_watchlist_unless_included(client):
     client.post("/register", data={"username": "excl", "password": "password123"})
     client.post("/watchlist/add", data={"movie_id": 680})
@@ -122,7 +122,8 @@ def test_exclude_watchlist_unless_included(client):
         assert mock_call.await_args.args[0]["exclude_ids"] == [13, 680]
         client.get("/feeling-lucky", params={"tone": "light", "include_watchlist": "true"})
         assert mock_call.await_args.args[0]["exclude_ids"] == []
-    assert "Show movies from my watchlist" in page
+    assert "Hide movies already in my watchlist" in page and 'aria-checked="true"' in page
+    assert page.index("Movies like") < page.index("Hide movies already in my watchlist")
 
 
 # Senza login non c'è una watchlist: niente casella e exclude_ids vuoto
@@ -131,7 +132,7 @@ def test_no_exclude_without_login(client):
     with patch("app.routers.recommend._call_ai_service", new=mock_call):
         page = client.get("/similar", params={"movie": 157336, "find": "true"}).text
     assert mock_call.await_args.args[0]["exclude_ids"] == []
-    assert "Show movies from my watchlist" not in page
+    assert "Hide movies already in my watchlist" not in page
 
 
 # Senza tono (o con uno sconosciuto) si resta sul form con un messaggio, senza chiamare l'AI
@@ -162,9 +163,14 @@ def test_quiz_exact_and_widened_sections(client):
     with patch("app.routers.recommend._call_ai_service", new=AsyncMock(return_value=(answer, None))):
         text = client.get("/feeling-lucky", params={"tone": "tense", "year_min": "1990", "year_max": "2009"}).text
     assert text.index("Matches all your answers") < text.index("73% match") < text.index("Expanding your search a bit")
+    # L'interruttore sta una volta sola, sotto il primo titolo
+    assert text.count("Hide movies already in my watchlist") == 1
+    assert text.index("Matches all your answers") < text.index("Hide movies already in my watchlist") < text.index("73% match")
     assert text.index("Expanding your search a bit") < text.index("50% match")
-    assert "Only 1 movie matched all your answers, so we widened the years to 1980 – 2019." in " ".join(text.split())
-    assert "include_watchlist=true" in text  # la watchlist era esclusa: suggerimento per includerla
+    assert "Only 1 movie matched all your answers. We widened:" in " ".join(text.split())
+    assert '<span class="chip widened-chip">1980s – 2010s</span>' in text
+    # La watchlist era esclusa: in fondo, dopo i film, il suggerimento per includerla
+    assert text.index("50% match") < text.index("may already be in your watchlist")
 
 
 # Scelto il film, la pagina chiede conferma senza chiamare l'AI; con find=true arrivano i consigli
@@ -178,3 +184,12 @@ def test_similar_confirm_then_find(client):
     mock_call.assert_awaited_once()
     assert "Find similar movies" in confirm and "find=true" in confirm and 'id="search"' in confirm
     assert 'id="search"' not in results and "Choose another movie" in results and "73% match" in results
+    assert results.index("Your pick") < results.index("Movies like <em>Interstellar</em>")
+
+# "Log in" e "Register" dell'header riportano alla pagina in cui si era, con gli stessi consigli
+def test_header_login_returns_here(client):
+    with patch("app.routers.recommend._call_ai_service", new=AsyncMock(return_value=(FAKE_AI, None))):
+        text = client.get("/feeling-lucky", params={"tone": "light"}).text
+    assert 'href="/login?next_url=/feeling-lucky%3Ftone%3Dlight" class="nav-link"' in text
+    assert 'href="/register?next_url=/feeling-lucky%3Ftone%3Dlight" class="nav-button"' in text
+    assert 'href="/login" class="nav-link"' in client.get("/").text

@@ -100,6 +100,23 @@ def test_login_blocks_external_next_url(client):
     assert response.headers["location"] == "/"
 
 
+# Anche dopo la registrazione si torna alla pagina indicata; un indirizzo esterno porta alla home
+def test_register_redirects_to_next_url(client):
+    data = {"username": USERNAME, "password": PASSWORD, "next_url": "/feeling-lucky?tone=light"}
+    response = client.post("/register", data=data, follow_redirects=False)
+    assert response.headers["location"] == "/feeling-lucky?tone=light"
+    client.post("/logout")
+    data = {"username": "luigi", "password": PASSWORD, "next_url": "//evil.com"}
+    assert client.post("/register", data=data, follow_redirects=False).headers["location"] == "/"
+
+
+# Login e registrazione si passano la pagina di ritorno nei link "Register" e "Log in"
+def test_auth_pages_keep_next_url(client):
+    assert 'href="/register?next_url=/watchlist"' in client.get("/login", params={"next_url": "/watchlist"}).text
+    assert 'href="/login?next_url=/watchlist"' in client.get("/register", params={"next_url": "/watchlist"}).text
+    assert 'href="/register"' in client.get("/login").text
+
+
 # Username più lungo di 14 caratteri: rifiutato
 def test_register_username_too_long(client):
     response = client.post("/register", data={"username": "a" * 15, "password": "password123"})

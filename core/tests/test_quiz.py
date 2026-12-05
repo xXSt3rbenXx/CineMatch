@@ -1,7 +1,7 @@
 import random
 
 from app.catalog import load_catalog
-from app.quiz import QUESTIONS, answers_summary, clean_answers, pick_questions, widened_text
+from app.quiz import QUESTIONS, answers_summary, clean_answers, pick_questions, widened_pills
 
 load_catalog()  # clean_answers controlla i generi sul catalogo
 
@@ -34,10 +34,9 @@ def test_answers_summary():
     assert answers_summary(answers) == ["Dark & gritty", "Crime & Thriller", "1990s – 2000s", "Up to 2 hours"]
 
 
-# La frase sui filtri allentati usa i valori realmente usati dall'AI
-def test_widened_text():
-    applied = {"genres": [], "year_min": 1980, "year_max": None, "max_runtime": 150}
-    assert widened_text(["runtime"], applied) == "allowed movies up to 150 min"
-    assert widened_text(["runtime", "years", "genres"], applied) == (
-        "allowed movies up to 150 min, included movies from 1980 onwards and included all genres"
-    )
+# Le pillole dei filtri allentati usano i valori realmente usati dall'AI, scritti come le risposte
+def test_widened_pills():
+    applied = {"genres": [], "year_min": 1970, "year_max": 1999, "max_runtime": None}
+    assert widened_pills(["runtime", "years", "genres"], applied) == ["Any genre", "1970s – 1990s", "Any length"]
+    assert widened_pills(["runtime"], {"max_runtime": 150}) == ["Up to 2h 30m"]
+    assert widened_pills(["years"], {"year_min": 1980, "year_max": None}) == ["From 1980"]

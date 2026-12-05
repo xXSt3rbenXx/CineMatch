@@ -10,6 +10,8 @@
     {% endif %}
 
     <form method="post" action="/register" class="auth-form">
+      {# Pagina dove tornare dopo la registrazione #}
+      <input type="hidden" name="next_url" value="{{ next_url }}">
       <label for="username">Username</label>
       {# pattern: il browser blocca i caratteri non ammessi prima dell'invio; il server ricontrolla comunque #}
       <input type="text" id="username" name="username" required minlength="3" maxlength="14"
@@ -25,6 +27,6 @@
       <button type="submit" class="button-primary">Create account</button>
     </form>
 
-    <p class="auth-switch">Already have an account? <a href="/login">Log in</a></p>
+    <p class="auth-switch">Already have an account? <a href="/login{{ '?next_url=' ~ next_url | urlencode if next_url != '/' }}">Log in</a></p>
   </div>
 {% endblock %}

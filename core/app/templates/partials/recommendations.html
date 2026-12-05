@@ -7,7 +7,7 @@
 {# Da non loggati niente cuore: il login riporta a questa stessa pagina, con gli stessi consigli #}
 {% if saved_ids is none and not hide_login_notice %}
   {% set here = request.url.path ~ ("?" ~ request.url.query if request.url.query else "") %}
-  <p class="notice"><a href="/login?next_url={{ here | urlencode }}">Log in</a> to save these movies to your watchlist.</p>
+  <p class="notice login-notice"><a href="/login?next_url={{ here | urlencode }}">Log in</a> to save these movies to your watchlist.</p>
 {% endif %}
 
 <div class="results-list">

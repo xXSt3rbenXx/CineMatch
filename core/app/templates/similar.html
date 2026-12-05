@@ -5,21 +5,21 @@
 {% if movie and find %}
 
   {# 3. Consigli: il film di partenza è bloccato, per cambiarlo si ricomincia da capo #}
-  <h2 class="zone-title">Because you like <em>{{ movie.title }}</em></h2>
+  <p class="pick-label">Your pick</p>
   {# La scheda del film scelto non ha il cuore: serve solo come punto di partenza #}
   <div class="selected-movie">
     {% with saved_ids = None %}{% include "partials/movie_card.html" %}{% endwith %}
   </div>
-  <div class="similar-actions">
+  <div class="results-controls">
     <a href="/similar" class="pill-button">{{ icon("search") }} Choose another movie</a>
   </div>
-
-  {% include "partials/watchlist_toggle.html" %}
 
   {% if ai_error %}
     <p class="notice" role="alert">{{ ai_error }}</p>
   {% elif recommendations %}
-    <h2 class="zone-title">Similar movies</h2>
+    <h2 class="zone-title">Movies like <em>{{ movie.title }}</em></h2>
+    {# L'interruttore sotto il titolo: riguarda la lista che segue #}
+    {% include "partials/watchlist_toggle.html" %}
     {% include "partials/recommendations.html" %}
   {% endif %}
 

@@ -69,8 +69,12 @@
         </details>
 
       {% else %}
-        <a href="/login" class="nav-link">Log in</a>
-        <a href="/register" class="nav-button">Register</a>
+        {# Dopo login o registrazione si torna alla pagina in cui si era (es. i consigli del quiz),
+           tranne che da home, login e registrazione #}
+        {% set here = request.url.path ~ ("?" ~ request.url.query if request.url.query else "") %}
+        {% set back = "?next_url=" ~ here | urlencode if request.url.path not in ("/", "/login", "/register") else "" %}
+        <a href="/login{{ back }}" class="nav-link">Log in</a>
+        <a href="/register{{ back }}" class="nav-button">Register</a>
       {% endif %}
     </nav>
   </header>
