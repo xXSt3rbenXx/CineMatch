@@ -34,6 +34,17 @@ DEFAULT_MODEL = "all-MiniLM-L6-v2"
 MAX_KEYWORDS_IN_TEXT = 15
 SEPARATOR = "|"
 
+# Keywords che parlano di come è fatto il film (produzione, fonte), non di cosa racconta.
+# Comparirebbero negli embedding di centinaia di film diversi, avvicinandoli senza motivo.
+NOISE_KEYWORDS = {
+    "woman director", "independent film", "duringcreditsstinger", "aftercreditsstinger",
+    "3d", "imax", "cgi", "sequel", "prequel", "remake", "reboot", "spin off",
+    "number in title", "no opening credits", "cult film",
+    "based on novel", "based on young adult novel", "based on comic book",
+    "based on graphic novel", "based on tv series", "based on play", "based on video game",
+    "based on children's book", "based on film", "based on stage musical",
+}
+
 CATALOG_COLUMNS = [
     "id", "title", "year", "runtime", "genres", "keywords",
     "director", "overview", "vote_average", "vote_count",
@@ -67,6 +78,11 @@ def extract_director(value) -> str:
         if isinstance(member, dict) and member.get("job") == "Director" and member.get("name"):
             return member["name"].strip()
     return ""
+
+
+# Keywords del film senza quelle che non dicono niente del contenuto
+def clean_keywords(value) -> str:
+    return SEPARATOR.join(k for k in extract_names(value) if k.lower() not in NOISE_KEYWORDS)
 
 
 # --------------------------------------------------------------------------- #
@@ -108,7 +124,7 @@ def build_catalog(raw: pd.DataFrame) -> pd.DataFrame:
             "year": df["release_date"].dt.year.astype(int),
             "runtime": df["runtime"].astype(int),
             "genres": df["genres_list"].map(SEPARATOR.join),
-            "keywords": df["keywords"].map(lambda v: SEPARATOR.join(extract_names(v))),
+            "keywords": df["keywords"].map(clean_keywords),
             "director": df["crew"].map(extract_director),
             "overview": df["overview"],
             "vote_average": pd.to_numeric(df["vote_average"], errors="coerce").fillna(0).round(1),
@@ -212,7 +228,7 @@ def main() -> None:
 
     for path in (args.movies, args.credits):
         if not path.exists():
-            raise SystemExit(f"File non trovato: {path}\nControlla se il dataset è presente/.")
+            raise SystemExit(f"File non trovato: {path}\nScarica il dataset da Kaggle (TMDB 5000 Movie Dataset) e mettilo in dataset/.")
 
     meta = run(args.movies, args.credits, args.out_dir, args.model, args.catalog_only)
     print(f"Catalogo: {meta['count']} film, versione {meta['version']}, dim embedding: {meta['dim']}")

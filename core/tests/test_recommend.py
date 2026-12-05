@@ -13,7 +13,7 @@ def test_feeling_lucky_get_form_renders():
         response = client.get("/feeling-lucky")
 
     assert response.status_code == 200
-    assert "Feeling Lucky" in response.text
+    assert "Feeling lucky" in response.text
     assert 'name="tone"' in response.text
 
 
@@ -44,7 +44,7 @@ def test_feeling_lucky_forwards_filters_and_shows_relaxed_notice():
             )
 
     assert response.status_code == 200
-    assert "runtime" in response.text
+    assert "allowed movies of any length" in response.text
 
     mock_call.assert_awaited_once()
     sent_payload = mock_call.await_args.args[0]
@@ -58,7 +58,7 @@ def test_feeling_lucky_forwards_filters_and_shows_relaxed_notice():
 
 def test_feeling_lucky_degrades_gracefully_on_ai_error():
     mock_call = AsyncMock(
-        return_value=(None, "Recommendations are currently unavailable. Please try again shortly.")
+        return_value=(None, "Recommendations are unavailable right now. Please try again in a moment.")
     )
 
     with patch("app.routers.recommend._call_ai_service", new=mock_call):
@@ -66,7 +66,7 @@ def test_feeling_lucky_degrades_gracefully_on_ai_error():
             response = client.get("/feeling-lucky", params={"tone": "light"})
 
     assert response.status_code == 200
-    assert "Recommendations are currently unavailable" in response.text
+    assert "Recommendations are unavailable right now" in response.text
 
 
 def test_similar_degrades_gracefully_on_timeout():
@@ -75,7 +75,106 @@ def test_similar_degrades_gracefully_on_timeout():
 
     with patch("httpx.AsyncClient.post", new=raise_timeout):
         with TestClient(app) as client:
-            response = client.get("/similar", params={"movie": 550})
+            response = client.get("/similar", params={"movie": 550, "find": "true"})
 
     assert response.status_code == 200
-    assert "Recommendations are currently unavailable" in response.text
+    assert "Recommendations are unavailable right now" in response.text
+
+
+# Un AI finto che consiglia due film: Il cavaliere oscuro (73%) e Pulp Fiction (50%)
+FAKE_AI = {"results": [{"movie_id": 155, "score": 0.734}, {"movie_id": 680, "score": 0.5}], "relaxed_filters": [], "applied": None}
+
+
+# Da non loggati: le nostre schede con percentuale e locandina giusta, niente cuore, invito al login che riporta qui
+def test_similar_cards_without_login(client):
+    with patch("app.routers.recommend._call_ai_service", new=AsyncMock(return_value=(FAKE_AI, None))):
+        text = client.get("/similar", params={"movie": 157336, "find": "true"}).text
+    assert "73% match" in text and "50% match" in text
+    assert "/api/poster/155" in text
+    assert 'action="/watchlist/add"' not in text
+    assert "/login?next_url=/similar%3Fmovie%3D157336%26find%3Dtrue" in text
+
+
+# Da loggati: cuore sui consigli (pieno per i film già salvati), ma non sul film scelto
+def test_recommendations_heart_with_login(client):
+    client.post("/register", data={"username": "hearts", "password": "password123"})
+    client.post("/watchlist/add", data={"movie_id": 680})
+    with patch("app.routers.recommend._call_ai_service", new=AsyncMock(return_value=(FAKE_AI, None))):
+        similar = client.get("/similar", params={"movie": 157336, "find": "true"}).text
+        lucky = client.get("/feeling-lucky", params={"tone": "light"}).text
+    assert similar.count('action="/watchlist/add"') == 1
+    assert similar.count('action="/watchlist/remove"') == 1
+    assert "to save these movies" not in similar
+    assert "73% match" in lucky and 'action="/watchlist/remove"' in lucky
+
+# Da loggati la watchlist va in exclude_ids, a meno che non si accenda "Show movies from my watchlist"
+def test_exclude_watchlist_unless_included(client):
+    client.post("/register", data={"username": "excl", "password": "password123"})
+    client.post("/watchlist/add", data={"movie_id": 680})
+    client.post("/watchlist/add", data={"movie_id": 13})
+    mock_call = AsyncMock(return_value=(FAKE_AI, None))
+    with patch("app.routers.recommend._call_ai_service", new=mock_call):
+        page = client.get("/similar", params={"movie": 157336, "find": "true"}).text
+        assert mock_call.await_args.args[0]["exclude_ids"] == [13, 680]
+        client.get("/similar", params={"movie": 157336, "find": "true", "include_watchlist": "true"})
+        assert mock_call.await_args.args[0]["exclude_ids"] == []
+        client.get("/feeling-lucky", params={"tone": "light"})
+        assert mock_call.await_args.args[0]["exclude_ids"] == [13, 680]
+        client.get("/feeling-lucky", params={"tone": "light", "include_watchlist": "true"})
+        assert mock_call.await_args.args[0]["exclude_ids"] == []
+    assert "Show movies from my watchlist" in page
+
+
+# Senza login non c'è una watchlist: niente casella e exclude_ids vuoto
+def test_no_exclude_without_login(client):
+    mock_call = AsyncMock(return_value=(FAKE_AI, None))
+    with patch("app.routers.recommend._call_ai_service", new=mock_call):
+        page = client.get("/similar", params={"movie": 157336, "find": "true"}).text
+    assert mock_call.await_args.args[0]["exclude_ids"] == []
+    assert "Show movies from my watchlist" not in page
+
+
+# Senza tono (o con uno sconosciuto) si resta sul form con un messaggio, senza chiamare l'AI
+def test_quiz_without_valid_tone(client):
+    mock_call = AsyncMock(return_value=(FAKE_AI, None))
+    with patch("app.routers.recommend._call_ai_service", new=mock_call):
+        text = client.get("/feeling-lucky", params={"tone": "adrenaline"}).text
+    mock_call.assert_not_awaited()
+    assert "Please choose a mood" in text and 'name="tone"' in text
+
+
+# "Try different answers" (edit=1) riapre il form già compilato, senza chiamare l'AI
+def test_quiz_edit_reopens_form(client):
+    mock_call = AsyncMock(return_value=(FAKE_AI, None))
+    with patch("app.routers.recommend._call_ai_service", new=mock_call):
+        text = client.get("/feeling-lucky", params={"tone": "dark", "genres": ["Crime"], "edit": "true"}).text
+    mock_call.assert_not_awaited()
+    assert 'data-start="review"' in text
+    assert 'value="dark" checked' in text and 'value="Crime" selected' in text
+
+
+# Prima i film esatti, poi quelli trovati allentando i filtri, con la frase su cosa è stato allentato
+def test_quiz_exact_and_widened_sections(client):
+    client.post("/register", data={"username": "sections", "password": "password123"})
+    client.post("/watchlist/add", data={"movie_id": 13})
+    answer = dict(FAKE_AI, exact_count=1, relaxed_filters=["years"],
+                  applied={"genres": [], "year_min": 1980, "year_max": 2019, "max_runtime": None})
+    with patch("app.routers.recommend._call_ai_service", new=AsyncMock(return_value=(answer, None))):
+        text = client.get("/feeling-lucky", params={"tone": "tense", "year_min": "1990", "year_max": "2009"}).text
+    assert text.index("Matches all your answers") < text.index("73% match") < text.index("Expanding your search a bit")
+    assert text.index("Expanding your search a bit") < text.index("50% match")
+    assert "Only 1 movie matched all your answers, so we widened the years to 1980 – 2019." in " ".join(text.split())
+    assert "include_watchlist=true" in text  # la watchlist era esclusa: suggerimento per includerla
+
+
+# Scelto il film, la pagina chiede conferma senza chiamare l'AI; con find=true arrivano i consigli
+# e il film è bloccato: niente barra di ricerca, solo "Choose another movie"
+def test_similar_confirm_then_find(client):
+    mock_call = AsyncMock(return_value=(FAKE_AI, None))
+    with patch("app.routers.recommend._call_ai_service", new=mock_call):
+        confirm = client.get("/similar", params={"movie": 157336}).text
+        mock_call.assert_not_awaited()
+        results = client.get("/similar", params={"movie": 157336, "find": "true"}).text
+    mock_call.assert_awaited_once()
+    assert "Find similar movies" in confirm and "find=true" in confirm and 'id="search"' in confirm
+    assert 'id="search"' not in results and "Choose another movie" in results and "73% match" in results

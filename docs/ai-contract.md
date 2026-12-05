@@ -45,7 +45,7 @@ Un solo endpoint. Il campo `mode` sceglie la strategia (Strategy Registry).
 | `max_runtime` | int o null | no | minuti, compreso; null = nessun limite |
 | `tone` | string | solo in `quiz` | una delle chiavi del §5 |
 | `exclude_ids` | list[int] | no (default `[]`) | film da non restituire: la watchlist dell'utente, se non spunta "Include movies in my watchlist" (vedi sotto) |
-| `limit` | int | no (default `20`) | da 1 a 100; il Core chiede 100 per il "Load more" |
+| `limit` | int | no (default `20`) | da 1 a 100; il Core chiede 100 per il "Load more". In `quiz` vale solo se non si allenta niente, altrimenti la risposta ha al massimo 20 film (vedi §4) |
 
 In `similar` i campi del quiz vengono ignorati.
 
@@ -81,6 +81,7 @@ L'AI non sa niente della casella né della watchlist: toglie semplicemente gli i
     { "movie_id": 680, "score": 0.712 }
   ],
   "relaxed_filters": ["runtime", "years"],
+  "exact_count": 1,
   "applied": {
     "genres": ["Thriller", "Crime"],
     "year_min": 1980,
@@ -90,12 +91,13 @@ L'AI non sa niente della casella né della watchlist: toglie semplicemente gli i
 }
 ```
 
-- `results`: al massimo `limit` film, già in ordine (§4).
+- `results`: al massimo `limit` film, già in ordine (§4). In `quiz`, se si è allentato qualche filtro, al massimo 20.
 - `score`: cosine similarity, arrotondata a 3 decimali e portata a 0 se negativa. Il Core decide come mostrarla (es. "73% match").
   - In `similar` è la somiglianza col film scelto.
   - In `quiz` è la somiglianza con il tono.
 - `relaxed_filters`: i filtri allentati, nell'ordine in cui è successo. Valori possibili: `"runtime"`, `"years"`, `"genres"`. In `similar` è sempre `[]`.
 - `applied`: i filtri **realmente usati** dopo l'allentamento, con null = tolto. Il Core li usa per il messaggio all'utente, es. "We widened the years to 1980–2020". In `similar` vale `null`.
+- `exact_count`: in `quiz`, quanti tra i primi film di `results` sono **esatti** (rispettano tutti i filtri scelti); quelli dopo sono **allentati**. Il Core lo usa per mostrare due sezioni. Se non si è allentato niente vale quanto la lunghezza di `results`. In `similar` vale `null`.
 
 ### Errori
 
@@ -128,9 +130,10 @@ L'AI non sa niente della casella né della watchlist: toglie semplicemente gli i
 - **Durata**: `runtime ≤ max_runtime`. Con il filtro durata attivo, i film senza durata (vuota o 0) vengono esclusi.
 
 **Come funziona**, passo per passo:
-1. Si applicano al catalogo i filtri e `exclude_ids`: restano i candidati.
-2. Se i candidati sono **meno di 20**, si allenta un filtro (vedi **Allentamento**) e si rifiltra. Si continua finché non si arriva a 20, o finché non resta niente da allentare.
-3. Si ordinano i candidati (vedi **Ordine**) e si restituiscono i primi `limit`.
+1. Si applicano al catalogo i filtri e `exclude_ids`: restano i film **esatti**, quelli che rispettano tutte le risposte dell'utente.
+2. Se gli esatti sono 20 o più, non si allenta niente: si ordinano (vedi **Ordine**) e si restituiscono i primi `limit`.
+3. Se sono meno di 20, si mettono da parte e si allenta un filtro alla volta (vedi **Allentamento**), rifiltrando ogni volta, finché i candidati, esatti compresi, non arrivano a 20 o non resta niente da allentare. I film in più trovati così sono gli **allentati**.
+4. Esatti e allentati si ordinano **separatamente** (vedi **Ordine**). La risposta contiene prima tutti gli esatti, poi gli allentati, fino a 20 in tutto. I due gruppi non si mescolano mai: un film allentato non passa davanti a un film esatto, anche se ha uno score più alto.
 
 **Tono**:
 - Non è un filtro: ordina i candidati.
@@ -146,13 +149,13 @@ I generi servono **solo a filtrare** (almeno uno di quelli scelti) e non spostan
 
 L'ordinamento usa lo `score` completo. L'arrotondamento a 3 decimali si fa solo nella risposta.
 
-**Allentamento** (passo 2): un filtro alla volta, in quest'ordine:
+**Allentamento** (passo 3): un filtro alla volta, in quest'ordine:
   1. **Durata**: +30 minuti a ogni passo. Quando supera il film più lungo del catalogo, il filtro è tolto.
   2. **Anni**: −10 a `year_min` e +10 a `year_max` a ogni passo (es. 1990–2010 → 1980–2020 → 1970–2030 → …). Ogni limite si ferma al primo o all'ultimo anno del catalogo, e si continua ad allargare l'altro. Così l'intervallo resta il più vicino possibile a quello scelto.
   3. **Generi**: si tolgono tutti insieme. L'ordine resta lo stesso: solo per tono.
 
 - Il risultato non è mai vuoto: senza filtri resta tutto il catalogo ordinato per tono.
-- La soglia di 20 è fissa, **non dipende da `limit`**: la prima pagina resta il più fedele possibile alle risposte dell'utente.
+- Il "Load more" ha senso solo finché i film rispettano tutte le risposte dell'utente. Per questo in `quiz` `limit` vale solo nel passo 2, quando non si allenta niente. Se si allenta (passi 3 e 4) la risposta ha al massimo 20 film: dopo i primi 20 si scenderebbe solo verso film sempre più lontani dalle risposte.
 
 ## 5. Toni
 
@@ -167,6 +170,11 @@ Le **chiavi** sono fisse: il Core le usa nel form con le sue etichette. Le **fra
 | `epic` | Epic adventure |
 | `mind_bending` | Mind-bending |
 | `scary` | Scary |
+| `dark` | Dark & gritty |
+| `thought_provoking` | Thought-provoking |
+| `inspiring` | Inspiring |
+| `musical` | Music & dance |
+| `coming_of_age` | Growing up |
 
 ### Come scrivere frasi efficaci
 L'embedding di un film non contiene solo la sinossi: contiene titolo, `Genres: …`, `Keywords: …` (i temi di TMDB, fino a 15), `Director: …` e sinossi (vedi `movie_text` in `scripts/build_catalog.py`). Le frasi dei toni funzionano meglio se **imitano lo stesso formato**: una frase in stile sinossi, seguita da una riga di keywords tipiche del tono.
@@ -190,6 +198,13 @@ Le keywords sono state verificate sul catalogo: ognuna compare in almeno 10 film
 - **epic**: "A hero embarks on an epic quest across vast lands to defeat a powerful enemy. Keywords: battle, army, war, hero, kingdom, sword and sorcery."
 - **mind_bending**: "Reality starts to fall apart as a man uncovers a mystery about time and memory. Keywords: time travel, dream, virtual reality, memory, parallel world, identity."
 - **scary**: "A family moves into a house haunted by a terrifying evil presence. Keywords: ghost, supernatural, demon, haunted house, demonic possession, curse, exorcism."
+- **dark**: "A man is drawn into a violent world of gangsters, corruption and revenge. Keywords: corruption, gangster, revenge, prison, violence, drug dealer, neo-noir."
+- **thought_provoking**: "A lonely man questions his identity, his faith and the meaning of his life. Keywords: philosophy, identity, loneliness, religion, faith, depression, midlife crisis."
+- **inspiring**: "An underdog fights against all odds to make his dream come true. Keywords: sport, underdog, based on true story, biography, competition, teacher."
+- **musical**: "A young singer chases her dream of performing on the big stage, one song and one dance at a time. Keywords: musical, music, singer, dancing, dance, concert."
+- **coming_of_age**: "A shy teenager survives high school, first crushes and a summer that changes everything. Keywords: coming of age, teenager, high school, school, summer."
+
+Gli ultimi cinque toni sono stati aggiunti dopo: le keywords sono verificate, ma le frasi vanno ancora provate (vedi **Come verificarle**). `thought_provoking` ha keywords meno frequenti degli altri: controllare in particolare che non sia troppo vicino a `emotional`.
 
 ## 6. Dati del catalogo utili
 
@@ -212,7 +227,9 @@ Le keywords sono state verificate sul catalogo: ognuna compare in almeno 10 film
 - un finto AI con lo stesso formato, per lavorare in parallelo;
 - le pagine "What do you like?" e "Feeling lucky", con:
   - la casella "Include movies in my watchlist", spenta di default: se non è spuntata, il Core manda in `exclude_ids` i film della watchlist;
-  - il "Load more" (20 film per volta, fino a 100);
+  - il "Load more" (20 film per volta, fino a 100): in "What do you like?" sempre, in "Feeling lucky" solo se `relaxed_filters` è vuoto;
+  - in "Feeling lucky", sotto i risultati, "Try different answers", che riapre il form con le risposte già compilate;
+  - i risultati del quiz in due sezioni, esatti e allentati, usando `exact_count`;
   - la percentuale di somiglianza;
   - il messaggio sui filtri allentati;
   - il messaggio "AI non disponibile".
@@ -229,8 +246,8 @@ Questo elenco è il minimo indispensabile: ogni nuova funzione, correzione o cas
 
 ## 8. Miglioramenti possibili
 
-### Catalogo più pulito
-Tra le keywords più frequenti ci sono parole che non dicono niente del film (`duringcreditsstinger`, `aftercreditsstinger`, `woman director`, `independent film`, `based on novel`). Finiscono negli embedding di tutti i film. Toglierle in `scripts/build_catalog.py` migliora sia `similar` sia il tono del quiz.
-- Vanno tolte dalla **colonna `keywords` del CSV**, non solo dal testo per gli embedding. La versione del catalogo è un hash di `catalog.csv` e del modello: solo così cambia, e Core e AI si accorgono se uno dei due ha il catalogo vecchio.
-- Gli ID restano gli stessi, quindi le watchlist salvate non cambiano. Non vanno tolti film: quelli salvati sparirebbero dalle watchlist.
-- `dataset/catalog/` non è nel repository: dopo il pull **ognuno rilancia** `python scripts/build_catalog.py` (completo, non `--catalog-only`).
+### Catalogo più pulito (fatto)
+`scripts/build_catalog.py` toglie dalla colonna `keywords` del CSV le parole che parlano di come è fatto il film e non di cosa racconta (`NOISE_KEYWORDS`: `duringcreditsstinger`, `woman director`, `independent film`, `based on novel`, `sequel`, ecc.). Prima finivano negli embedding di centinaia di film diversi e li avvicinavano senza motivo.
+- Sono tolte dal CSV e non solo dal testo per gli embedding, quindi è cambiata anche la versione del catalogo (oggi `50ace13fc9b2`): Core e AI si accorgono se uno dei due ha il catalogo vecchio.
+- Gli ID e i film sono gli stessi di prima: le watchlist salvate non cambiano.
+- `dataset/catalog/` non è nel repository: dopo il pull **ognuno rilancia** `build_catalog.py` completo (non `--catalog-only`) con il Python dell'AI, dalla cartella principale: `ai-service\.venv\Scripts\python scripts\build_catalog.py`.

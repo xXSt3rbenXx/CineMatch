@@ -1,0 +1,521 @@
+/* Pagine dei consigli: "What do you like?" (/similar) e "Feeling lucky" (quiz a passi, vedi quiz.js) */
+
+/* ---------- "What do you like?" ---------- */
+
+/* Pulsante che conferma il film scelto e chiede i consigli all'AI */
+.find-similar {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 1.5rem;
+}
+
+/* Quando si toglie il film scelto con la X, sfuma insieme alla scheda (vedi search.js) */
+.find-similar {
+  transition: opacity 0.5s;
+}
+
+.find-similar.removing {
+  opacity: 0;
+}
+
+/* .button-primary è pensato per i <button>: qui è un link */
+.find-similar .button-primary {
+  margin: 0;
+  padding: 0.65rem 1.5rem;
+  text-decoration: none;
+}
+
+/* Nei consigli, sotto il film di partenza: "Choose another movie" */
+.similar-actions {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 1.25rem;
+}
+
+/* ---------- Feeling lucky: form ---------- */
+
+/* Più largo dei form di login (forms.css), con più spazio tra i blocchi */
+.quiz {
+  max-width: 860px;
+  margin: 0 auto;
+  gap: 1.25rem;
+}
+
+.quiz-progress {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* Un passo: stesso aspetto delle schede dei film */
+.quiz-step {
+  min-width: 0;
+  margin: 0;
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+/* Con JavaScript si vede un passo alla volta, che entra scorrendo un poco:
+   da destra andando avanti, da sinistra tornando indietro */
+.quiz.wizard .quiz-step:not(.current) {
+  display: none;
+}
+
+.quiz.wizard .quiz-step.current {
+  animation: step-in 0.35s ease-out;
+}
+
+.quiz.wizard .quiz-step.current.from-left {
+  animation-name: step-in-back;
+}
+
+@keyframes step-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@keyframes step-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+
+/* float e width portano la legend dentro il riquadro invece che sul bordo */
+.quiz-question {
+  float: left;
+  width: 100%;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.quiz-question ~ * {
+  clear: both;
+}
+
+/* Riga di aiuto sotto la domanda ("Optional: ...") */
+.quiz-hint {
+  margin: -0.5rem 0 1.25rem;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+/* Benvenuto: tutto centrato, con l'icona del dado come nella home */
+.quiz-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2.5rem 1.5rem;
+  text-align: center;
+}
+
+.quiz-intro .quiz-question {
+  float: none;
+  margin: 1rem 0 0.5rem;
+  font-size: 1.6rem;
+}
+
+.quiz-intro p {
+  margin: 0 0 0.5rem;
+}
+
+.quiz-intro .quiz-hint {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+/* Il dado: cerchio già pieno (come la scheda della home al passaggio del mouse),
+   e un giro con rimbalzo quando il benvenuto compare */
+.quiz-intro .mode-icon {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.quiz-intro .mode-icon .icon {
+  width: 30px;
+  height: 30px;
+  animation: dice-roll 0.9s ease-out 0.3s both;
+}
+
+@keyframes dice-roll {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+
+  60% {
+    transform: rotate(380deg) scale(1.15);
+  }
+
+  80% {
+    transform: rotate(350deg) scale(0.95);
+  }
+
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+/* Anteprima delle quattro domande: pillole con icona, come i generi delle schede */
+.quiz-preview {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 0.75rem 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.quiz-preview li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.8rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.quiz-preview .icon {
+  color: var(--accent);
+}
+
+/* Dalla home al quiz: la scheda "Feeling lucky" si allarga fino a diventare il benvenuto
+   e il dado vola al suo posto (transizione tra pagine del browser, vedi @view-transition in base.css).
+   Stessi nomi nelle due pagine = stesso elemento per il browser */
+.lucky-card,
+.quiz-intro {
+  view-transition-name: lucky-card;
+}
+
+.lucky-card .mode-icon,
+.quiz-intro .mode-icon {
+  view-transition-name: lucky-dice;
+}
+
+::view-transition-group(lucky-card),
+::view-transition-group(lucky-dice),
+::view-transition-group(quiz-nav) {
+  animation-duration: 0.45s;
+}
+
+/* ---------- Schede da scegliere (toni e durate) ---------- */
+
+/* 4 schede per riga (3 o 2 sugli schermi più stretti): i 12 toni riempiono sempre la griglia.
+   Righe tutte alte uguali */
+.quiz-choices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 0.85rem;
+}
+
+/* Il pallino del radio non si vede: si sceglie cliccando la scheda.
+   Lo stile segue il radio (input:checked + .choice-body), così si aggiorna sempre insieme alla scelta */
+.choice-card {
+  display: flex;
+  cursor: pointer;
+}
+
+.choice-card input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.choice-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem 1.6rem 1rem 1.1rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s, background 0.2s;
+}
+
+.choice-label {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text);
+  transition: color 0.2s;
+}
+
+.choice-description {
+  font-size: 0.85rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+/* Scheda scelta: bordo arancio più spesso, titolo arancio e ✓ nell'angolo */
+input:checked + .choice-body {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+input:checked + .choice-body .choice-label {
+  color: var(--accent);
+}
+
+input:checked + .choice-body::after {
+  content: "✓";
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  display: grid;
+  place-items: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  background: var(--accent);
+  border-radius: 50%;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--bg);
+}
+
+/* Contorno con la tastiera (Tab e frecce) */
+input:focus-visible + .choice-body {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Menu dei generi e degli anni.
+   Due colonne fisse: il primo menu resta largo uguale quando il secondo compare o sparisce */
+.quiz-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.quiz-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  animation: step-in 0.3s ease-out;
+}
+
+/* Il secondo menu resta nascosto finché non si sceglie il primo (vedi quiz.js) */
+.quiz-fields label[hidden] {
+  display: none;
+}
+
+/* Prima di sparire il secondo menu sfuma verso destra (vedi quiz.js) */
+.quiz-fields label.leaving {
+  animation: field-out 0.25s ease-in forwards;
+}
+
+@keyframes field-out {
+  to {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+/* Riepilogo: domanda in piccolo, sotto la risposta con "Edit" a destra */
+.review-list {
+  margin: 0 0 1rem;
+}
+
+.review-list dt {
+  margin-top: 1rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.review-list dt:first-child {
+  margin-top: 0;
+}
+
+.review-list dd {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin: 0.25rem 0 0;
+  font-weight: 600;
+}
+
+/* Matita tonda per correggere una risposta: bordo arancio, al passaggio del mouse si riempie */
+.review-edit {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  color: var(--accent);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.review-edit .icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* Pulsanti: "Back" a sinistra, "Next" e "Get recommendations" sempre a destra */
+/* I pulsanti fanno parte della transizione dalla home (vedi lucky-card più in alto):
+   compaiono insieme al riquadro e diventano pieni nello stesso momento */
+.quiz-nav {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  view-transition-name: quiz-nav;
+}
+
+/* "Next" sulla domanda del tono: compare sfumando dopo la scelta */
+.quiz-nav [data-next] {
+  animation: fade-in 0.25s ease-out;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* hidden deve vincere sul display dei pulsanti */
+.quiz-nav [hidden] {
+  display: none;
+}
+
+/* "Next" e "Get recommendations" sempre a destra, anche quando "Back" non c'è */
+.quiz-nav [data-next],
+.quiz-nav [data-submit] {
+  margin: 0 0 0 auto;
+}
+
+.quiz-nav .button-primary {
+  padding: 0.65rem 1.5rem;
+}
+
+/* ---------- Feeling lucky: risultati ---------- */
+
+/* Le risposte in breve sopra i risultati */
+.quiz-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+}
+
+.quiz-note a {
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.quiz-note {
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* I film trovati allentando i filtri, staccati da quelli esatti */
+.widened {
+  margin-top: 2rem;
+}
+
+.quiz-again {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 1.25rem;
+}
+
+@media (hover: hover) {
+  /* La scheda si solleva, come le schede della home */
+  .choice-card:hover .choice-body {
+    border-color: var(--text-faint);
+    transform: translateY(-3px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  }
+
+  .choice-card:hover input:checked + .choice-body {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent), 0 6px 16px rgba(0, 0, 0, 0.35);
+  }
+
+  .review-edit:hover {
+    background: var(--accent);
+    color: var(--bg);
+  }
+
+  .quiz-note a:hover {
+    text-decoration: underline;
+  }
+}
+
+@media (max-width: 800px) {
+  .quiz-choices.tones {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .quiz-step {
+    padding: 1rem;
+  }
+
+  .quiz-question {
+    font-size: 1.1rem;
+  }
+
+  .quiz-choices,
+  .quiz-choices.tones {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Sul telefono i menu stanno uno sotto l'altro */
+  .quiz-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+    /* Anteprima delle domande in 2 + 2 invece di 3 + 1 */
+  .quiz-preview {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: min(100%, 15rem);
+  }
+
+  .quiz-preview li {
+    justify-content: center;
+  }
+}
+
+/* Chi ha chiesto meno movimento al sistema operativo: i passi cambiano senza scorrere
+   e le schede non si sollevano */
+@media (prefers-reduced-motion: reduce) {
+  .quiz.wizard .quiz-step.current,
+  .quiz-fields label,
+  .quiz-fields label.leaving,
+  .quiz-intro .mode-icon .icon,
+  .quiz-nav [data-next] {
+    animation: none;
+  }
+
+  .choice-card:hover .choice-body {
+    transform: none;
+  }
+}

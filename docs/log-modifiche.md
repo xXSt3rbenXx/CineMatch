@@ -1,0 +1,262 @@
+# Log delle modifiche dopo l'integrazione dell'AI Service
+
+Elenco delle modifiche fatte dopo il pull dei vostri commit (fino a `ce3fb28`), in ordine. Per ognuna c'è cosa cambia e cosa serve fare dalla vostra parte.
+
+## In breve: cosa serve dall'AI Service
+
+1. **File mancanti nel repository**: il README li cita, ma su git non ci sono, quindi il servizio non si avvia (`uvicorn app.main:app` fallisce). Probabilmente non sono mai stati aggiunti con `git add`:
+   - `ai-service/app/main.py` (route `/health` e `/recommend`, avvio, errori 404/422);
+   - `ai-service/app/strategies/__init__.py` (il Registry delle strategie);
+   - `ai-service/tests/` e `ai-service/requirements-dev.txt` (i test chiesti dal contratto, §7);
+   - `scripts/check_tones.py`.
+2. **Quiz con esatti e allentati** (voci 1 e 2): tenere da parte gli esatti prima di allentare, ordinare i due gruppi separatamente, aggiungere `exact_count` alla risposta; `limit` vale solo se non si allenta niente, altrimenti al massimo 20 film.
+3. **Toni** (voci 3 e 12): 12 in tutto. Aggiungere in `tones.py` le frasi di `dark`, `thought_provoking`, `inspiring`, `musical`, `coming_of_age` (sono nel §5 del contratto) e verificarle come dice il contratto ("Come verificarle"). Il Core manda solo queste 12 chiavi.
+4. **Catalogo** (voce 4): dopo il pull rigenerarlo completo, versione `50ace13fc9b2`.
+5. **Differenze dal contratto trovate nel codice attuale**:
+   - **404 per un film inesistente**: in `strategies/similar.py` `catalog.id_to_index[request.movie_id]` con un id sconosciuto dà un errore 500 (KeyError), a meno che non lo gestisca `main.py`;
+   - **422 per un genere che non esiste**: `schemas.py` non controlla i generi, e `quiz.py` scarta in silenzio quelli sconosciuti;
+   - `similar.py` importa `excluded_mask` ma poi ne riscrive la logica: si può usare quella;
+   - versioni: l'AI usa pandas 3.0.6, il Core 3.1.1. Conviene allinearle.
+6. **Docker** (voce 10): il servizio `ai` ora è nel `docker-compose.yml` della cartella principale; quello in `ai-service/` è stato tolto.
+
+Lato Core non serve altro per partire: quando `main.py` c'è, il Core lo trova su `http://localhost:8001` in locale e su `http://ai:8001` in Docker.
+
+## 05/12/2026
+
+### 1. Contratto (`docs/ai-contract.md`): quiz con film esatti e allentati
+
+**Problema**: ordinando tutti i candidati insieme per tono, un film trovato solo dopo aver allentato i filtri poteva finire sopra un film che rispetta tutte le risposte dell'utente.
+
+**Cosa cambia** (§4, "Come funziona"):
+1. Si applicano i filtri e `exclude_ids`: restano i film **esatti**.
+2. Se gli esatti sono 20 o più, non si allenta niente: si ordinano per tono e si restituiscono i primi `limit`.
+3. Se sono meno di 20, si mettono da parte e si allenta un filtro alla volta, come prima, finché non si arriva a 20. I film in più sono gli **allentati**.
+4. Esatti e allentati si ordinano **separatamente**: nella risposta vengono prima tutti gli esatti, poi gli allentati, fino a 20 in tutto. I due gruppi non si mescolano mai.
+
+**Nuovo campo nella risposta**: `exact_count`, quanti tra i primi film di `results` sono esatti. Se non si è allentato niente vale quanto la lunghezza di `results`. In `similar` vale `null`.
+
+**Da fare nell'AI**: `quiz.py` (tenere da parte gli esatti prima di allentare, ordinare i due gruppi separatamente), `schemas.py` (`exact_count` nella risposta), i test.
+
+### 2. Contratto: "Load more" e `limit`
+
+- In `similar` non cambia niente: `limit` da 1 a 100, il Core chiede 100 per il "Load more".
+- In `quiz`, `limit` vale **solo se non si allenta niente** (passo 2). Se si allenta, la risposta ha al massimo 20 film, perché dopo i primi 20 si scenderebbe solo verso film sempre più lontani dalle risposte.
+- Il Core chiede sempre `limit: 100` e mostra il "Load more" nel quiz solo se `relaxed_filters` è vuoto. Sotto i risultati del quiz c'è sempre "Try different answers", che riapre il form con le risposte già compilate.
+
+**Da fare nell'AI**: in `quiz.py`, usare `limit` quando non si allenta niente e fermarsi a 20 quando si allenta.
+
+### 3. Contratto: tre toni nuovi (§5)
+
+Ai 7 toni del contratto (`light`, `tense`, `emotional`, `romantic`, `epic`, `mind_bending`, `scary`) se ne aggiungono 3, presi in parte dalla vostra proposta nel form:
+
+| Chiave | Etichetta nel form |
+|---|---|
+| `dark` | Dark & gritty |
+| `thought_provoking` | Thought-provoking |
+| `inspiring` | Inspiring |
+
+`adrenaline` e `feel_good` non sono stati aggiunti perché si sovrappongono a `tense` e `light`. Le frasi proposte sono nel §5 del contratto, con keywords verificate sul catalogo (ognuna compare in almeno 10 film).
+
+**Da fare nell'AI**: aggiungere le 3 frasi in `tones.py` e verificarle come dice il contratto ("Come verificarle"): i primi 15 film per tono controllati a occhio e la similarità tra toni sotto 0.8. Attenzione in particolare a `thought_provoking`, che ha keywords meno frequenti e rischia di finire vicino a `emotional`.
+
+### 4. Catalogo: tolte le keywords che non descrivono il film
+
+**Problema**: keywords come `woman director` (321 film), `independent film` (314), `duringcreditsstinger` (307) e `based on novel` (197) finivano negli embedding di centinaia di film diversi e li avvicinavano senza motivo (era il §8 del contratto, "Miglioramenti possibili").
+
+**Cosa cambia** in `scripts/build_catalog.py`:
+- nuova costante `NOISE_KEYWORDS`, con le keywords che parlano di come è fatto il film (produzione, fonte) e non di cosa racconta: `woman director`, `independent film`, `duringcreditsstinger`, `aftercreditsstinger`, `3d`, `imax`, `cgi`, `sequel`, `prequel`, `remake`, `reboot`, `spin off`, `number in title`, `no opening credits`, `cult film` e tutte le `based on ...` sulla fonte (novel, comic book, tv series, play, video game, ecc.);
+- nuova funzione `clean_keywords`, usata per la colonna `keywords` del CSV;
+- tenute apposta perché descrivono il contenuto o lo stile: `based on true story`, `found footage`, `film noir`, `black and white`, `marvel comic`, `dc comics`.
+
+Le keywords sono tolte dal CSV e non solo dal testo degli embedding, quindi la versione del catalogo è cambiata: da `1cbe923bdda3` a **`50ace13fc9b2`**. Film e ID sono gli stessi (4743), quindi le watchlist salvate non cambiano. Il §8 del contratto è aggiornato.
+
+**Da fare**: dopo il pull, **rigenerare il catalogo completo** dalla cartella principale:
+```
+ai-service\.venv\Scripts\python scripts\build_catalog.py
+```
+(con l'ambiente creato in `ai-service/.venv` e `pip install -r requirements.txt`, come nel README dell'AI). Alla fine deve stampare `Catalogo: 4743 film, versione 50ace13fc9b2, dim embedding: 384`.
+
+### 5. Core: messaggio "AI non disponibile" e test
+
+- `core/app/routers/recommend.py`: il messaggio d'errore era in italiano, mentre il sito è in inglese. Ora usa il testo del contratto (§1): "Recommendations are unavailable right now. Please try again in a moment.".
+- `core/tests/test_recommend.py`: i test del timeout e dell'errore controllano il nuovo testo. Il test del timeout prima falliva.
+- `core/tests/test_movies.py`: tolto `test_feeling_lucky_placeholder`, che controllava il vecchio "Coming soon". La pagina del form è già coperta da `test_feeling_lucky_get_form_renders`.
+
+Risultato: 115 test del Core, tutti verdi.
+
+### 6. Core: pulizia del client verso l'AI
+
+- `core/app/config.py`: nuova impostazione `AI_SERVICE_URL` (default `http://localhost:8001`, in Docker `http://ai:8001`), insieme alle altre impostazioni del Core. Prima era letta dentro il router.
+- `core/app/routers/recommend.py`:
+  - timeout scritti come nel contratto: 1 s per la connessione, 2 s per la risposta;
+  - gli errori di rete si raccolgono con `httpx.HTTPError` (timeout, connessione fallita, risposta con errore), più `ValueError` per una risposta che non è JSON;
+  - `_hydrate_recommendations` accetta solo il formato del contratto (`movie_id` + `score`) e salta gli id che il Core non conosce;
+  - tolti `_movie_id` (`get_movie` restituisce sempre un dizionario con l'`id`), `import os` e `from __future__`;
+  - `_get_watchlist_ids` resta un segnaposto: si completa insieme alla casella "Include movies in my watchlist".
+
+Il client resta asincrono (`httpx.AsyncClient`), come previsto dal contratto. 115 test verdi.
+
+### 7. Script: messaggio di `build_catalog.py`
+
+Rimesso il messaggio originale quando manca il dataset, con il nome esatto: "Scarica il dataset da Kaggle (TMDB 5000 Movie Dataset) e mettilo in dataset/.". La versione precedente aveva un "/" di troppo e non diceva dove trovarlo.
+
+### 8. Core: i consigli usano le schede del sito
+
+Le due pagine avevano schede scritte da zero (`<article class="movie-card">`), con le locandine su `/poster/{id}`, che non esiste (la route è `/api/poster/{id}`), e senza cuore.
+
+- Nuovo `core/app/templates/partials/recommendations.html`: la lista dei consigli, usata da `/similar` e `/feeling-lucky`. Ogni consiglio è la scheda della watchlist (`partials/movie_card.html`), con dettagli, locandina, link a TMDB e cuore.
+- `movie_card.html`: nuova variabile facoltativa `score`. Se c'è, accanto alla durata compare la percentuale ("73% match"). Stile in `card.css` (`.meta.match`).
+- Cuore solo da loggati. Da non loggati compare "Log in to save these movies to your watchlist", e il login riporta alla stessa pagina con gli stessi consigli (l'AI è deterministica, basta lo stesso indirizzo).
+- In `/similar` la scheda del film scelto resta senza cuore.
+- `recommend.py`: nuova funzione `_saved_ids` (id dei film salvati, o `None` senza login), passata alle due pagine.
+- `feeling_lucky.css`: tolti gli stili delle vecchie schede (`.movies-grid`, `.movie-card`, `.movie-info`, ...), che avrebbero cambiato l'aspetto delle schede del sito in quella pagina.
+- `test_recommend.py`: due test nuovi, con e senza login.
+
+117 test verdi.
+
+### 9. Core: casella "Include movies in my watchlist" ed `exclude_ids`
+
+Prima `exclude_ids` era sempre vuoto (`_get_watchlist_ids` era un segnaposto con un TODO).
+
+- `recommend.py`: nuova funzione `_exclude_ids`. Da loggati manda all'AI gli id della watchlist, a meno che l'utente non spunti la casella. Senza login manda sempre `[]`. Tolto anche l'id del film scelto da `exclude_ids` in `similar`: lo toglie già l'AI (contratto §4).
+- Nuovo parametro `include_watchlist` (spento di default) in `/similar` e `/feeling-lucky`, così il valore resta nell'indirizzo e il login riporta agli stessi consigli.
+- `similar.html`: casella sotto il film scelto, solo da loggati. Al clic la pagina si ricarica con i nuovi consigli (senza JavaScript c'è il pulsante "Apply").
+- `feeling_lucky.html`: casella dentro il form, solo da loggati (andrà nel riepilogo finale del nuovo form).
+- `forms.css`: stile `.include-watchlist`.
+- `test_recommend.py`: due test nuovi (`exclude_ids` con e senza casella, e senza login).
+
+119 test verdi.
+
+### 10. Docker: un solo `docker-compose.yml`
+
+`ai-service/docker-compose.yml` conteneva anche il Core, ma con percorsi che non funzionavano da quella cartella (`./ai-service`, `./core`) e impostazioni diverse da quelle del Core (`.env` invece di `core/.env`, catalogo su `/data/catalog`, volume del database "da verificare"). È stato **cancellato**, e il servizio `ai` è stato aggiunto al `docker-compose.yml` della cartella principale:
+
+- `ai`: build da `./ai-service`, porta 8001 visibile solo dal PC (`127.0.0.1`, per provare `/health` e `/docs`), catalogo montato in sola lettura su `/data/catalog`, healthcheck su `/health` con `start_period: 60s` (all'avvio carica il modello);
+- `core`: invariato, più `AI_SERVICE_URL: http://ai:8001`. Niente `depends_on` sull'AI, come da contratto;
+- tolto `restart: unless-stopped`, per coerenza con il Core.
+
+`docker compose config` lo accetta. L'avvio completo (`docker compose up --build`) si potrà provare quando ci saranno `ai-service/app/main.py` e il Registry.
+
+### 11. Core: nuovo form del quiz ("Feeling lucky")
+
+Il form precedente era provvisorio: toni diversi da quelli del contratto (4 su 6 rifiutati dall'AI con 422), generi e anni scritti a mano, messaggio sui filtri allentati con le chiavi grezze ("runtime, years"), titolo dell'header sparito.
+
+**Come funziona ora**:
+- **5 passi, uno alla volta**: 1) tono (obbligatorio, 10 schede con le etichette del contratto); 2) generi (due menu, "First genre" e "Second genre", quindi al massimo 2 per costruzione); 3) anni per decenni ("From" manda il primo anno del decennio, "To" l'ultimo: 1990s = 1990 / 1999); 4) durata (Any, fino a 95 min, 2 h, 2 h 30); 5) riepilogo con domande, risposte e "Edit", più la casella della watchlist (solo da loggati).
+- **Domande a caso**: ogni passo pesca una domanda da un pool di 10 (in `core/app/quiz.py`). Quelle del tono parlano di emozioni, quelle dei generi del tipo di storia e di mondo, così non si sovrappongono. Cambiano solo il testo: all'AI arrivano sempre gli stessi campi del contratto.
+- **Generi e decenni presi dal catalogo** (`catalog_options` in `catalog.py`), come chiede il contratto (§6).
+- **Controlli prima di chiamare l'AI** (`clean_answers`): generi del catalogo senza doppioni e al massimo 2, decenni invertiti scambiati, durata positiva. Senza tono, o con un tono sconosciuto, si resta sul form con un messaggio, senza chiamare l'AI (prima l'utente avrebbe visto un falso "AI non disponibile").
+- **Risultati in due sezioni** con `exact_count`: "Matches all your answers" e poi "Expanding your search a bit", con una frase costruita da `relaxed_filters` e `applied` (es. "Only 7 movies matched all your answers, so we allowed movies up to 150 min and widened the years to 1980 – 2019."). Finché l'AI non manda `exact_count`, tutti i risultati stanno in un'unica lista.
+- **Suggerimento sulla watchlist**: se i filtri sono stati allentati e la watchlist era esclusa, compare "Some movies that match all your answers may already be in your watchlist: include them", con il link agli stessi risultati più la watchlist.
+- **Sopra i risultati** le risposte in breve con "Change"; **sotto** "Try different answers". Entrambi riaprono il form già compilato, sul riepilogo (`edit=true`), senza chiamare l'AI.
+- **Senza JavaScript** i passi si vedono tutti insieme e il form funziona lo stesso.
+
+**File**:
+- nuovi: `core/app/quiz.py` (toni, durate, domande, pulizia delle risposte, testi), `core/app/static/js/quiz.js`, `core/tests/test_quiz.py`;
+- riscritti: `core/app/templates/feeling_lucky.html`, `core/app/static/css/feeling_lucky.css` (con le variabili del sito al posto dei colori `--fl-*`);
+- modificati: `recommend.py` (route `/feeling-lucky`), `catalog.py`, `partials/recommendations.html` (invito al login una volta sola), `base.html` (CSS e script del quiz caricati con gli altri), `test_recommend.py`.
+
+Provato anche nel browser (passi, tono obbligatorio, Edit, invio). 127 test verdi.
+
+**Da fare nell'AI**: niente di nuovo rispetto alle voci 1-3. Il Core manda le risposte già pulite: non arrivano più toni sconosciuti, più di 2 generi o anni invertiti.
+
+### 12. Contratto: altri due toni (12 in tutto)
+
+Con 10 toni la griglia del form restava con un buco; 12 si dividono bene in 4, 3 e 2 colonne (anche sul telefono). Aggiunti nel §5, con keywords verificate sul catalogo:
+
+| Chiave | Etichetta nel form | Keywords principali (film nel catalogo) |
+|---|---|---|
+| `musical` | Music & dance | musical (104), music (45), dancing (26), dance (21), singer (16), concert (13) |
+| `coming_of_age` | Growing up | teenager (99), high school (80), coming of age (34), summer (21), school (17) |
+
+Nel Core sono già in `TONES` (`core/app/quiz.py`).
+
+**Da fare nell'AI**: aggiungere le 2 frasi in `tones.py` e verificarle insieme alle altre tre nuove.
+
+### 13. Core: `.pill-button` anche come `<button>`
+
+In `base.css`, `.pill-button` ha ora `background: transparent` e `font-family: inherit`, così funziona anche su un `<button>` (prima solo su link e label). Tolta da `feeling_lucky.css` la regola che azzerava lo sfondo del pulsante "Back": era più forte di quella del passaggio del mouse, e il testo spariva.
+
+### 14. Core: interruttore "Show movies from my watchlist"
+
+La casella "Include movies in my watchlist" è diventata un interruttore **nei risultati** (non più nel form del quiz): l'opzione non è una risposta su che film si vuole, ma un modo di guardare i consigli, e ha senso deciderla quando li si ha davanti.
+
+- Nuovo `core/app/templates/partials/watchlist_toggle.html`: un link alla stessa pagina con o senza `include_watchlist`, disegnato come uno switch (`role="switch"`). Solo da loggati, spento di default. Stile in `forms.css` (`.watchlist-toggle`, `.switch`).
+- Quiz: l'interruttore sta sotto le risposte in breve; se è acceso resta acceso anche cambiando le risposte (campo nascosto nel form).
+- `/similar`: l'interruttore sta sotto il film scelto, insieme ai consigli.
+- Ogni clic rifà la stessa `POST /recommend` con `exclude_ids` diverso: per l'AI non cambia niente.
+
+### 15. Core: `/similar` in tre momenti
+
+Prima i consigli partivano appena si sceglieva un film, e premendo la X l'interruttore restava sulla pagina.
+
+1. **Ricerca** (`/similar`): solo la barra di ricerca.
+2. **Conferma** (`/similar?movie=id`): la scheda del film scelto e il pulsante "Find similar movies". L'AI **non** viene chiamata. La X toglie scheda e pulsante (`data-with-selected` in `search.js`).
+3. **Consigli** (`/similar?movie=id&find=true`): il film è bloccato ("Because you like *titolo*", niente barra di ricerca), con "Choose another movie" per ricominciare, l'interruttore della watchlist e i consigli.
+
+Il login riporta al momento 3 con gli stessi consigli, perché l'indirizzo contiene tutto. Inoltre `feeling_lucky.css` è stato rinominato **`recommend.css`**: contiene le due pagine dei consigli, come il router `recommend.py`.
+
+128 test verdi.
+
+### 16. Core: benvenuto e passaggi animati nel quiz
+
+- Il quiz si apre su una **scheda di benvenuto** ("Feeling lucky?", con il dado della home) e il pulsante "Let's start"; il contatore "Question 1 of 4" parte dalla prima domanda.
+- **Passaggio tra le domande**: il passo nuovo entra sfumando e scorrendo un poco, da destra andando avanti e da sinistra tornando indietro. Niente animazione per chi ha attivato "riduci movimento" nel sistema operativo.
+- **"Next" ha lo stesso stile di "Back"** (bordo arancio che si riempie al passaggio del mouse); solo "Get recommendations" resta pieno.
+- **Tono mancante**: al posto del fumetto del browser compare un messaggio nello stile degli errori del sito, "Pick a mood to continue.", che sparisce appena si sceglie un tono (il form ha `noValidate` solo con JavaScript; senza, resta il controllo del browser e quello del server).
+- In `/similar`, premendo la X, "Find similar movies" sfuma insieme alla scheda invece di sparire di colpo.
+
+File: `quiz.js` (riscritto), `feeling_lucky.html`, `recommend.css`, `search.js`. 128 test verdi.
+
+### 17. Core: schede di tono e durata
+
+- **12 toni su 4 colonne** (3 righe piene), 3 colonne sugli schermi medi e 2 sul telefono; righe tutte alte uguali.
+- **Al passaggio del mouse** la scheda si solleva con un'ombra, come le schede della home.
+- **Scheda scelta più evidente**: bordo arancio più spesso, titolo arancio e ✓ nell'angolo.
+- **Durate a due righe**, come i toni: "Any length / No time limit", "Short / Up to 95 min", "Standard / Up to 2 hours", "Long / Up to 2h 30m" (`RUNTIME_OPTIONS` in `quiz.py` ora ha titolo e riga sotto). Nel riepilogo e sopra i risultati si vede la riga col numero ("Up to 2 hours").
+- **Correzione**: lo stile della scheda scelta usava `:has(input:checked)`, che il browser non sempre aggiorna (cambiando durata, quella iniziale restava colorata). Ora la scheda è `input` + `.choice-body` e lo stile segue direttamente il radio (`input:checked + .choice-body`).
+
+128 test verdi.
+
+### 18. Core: un solo "Try different answers"
+
+"Change" (accanto alle risposte) e "Try different answers" (in fondo alla lista) facevano la stessa cosa. Ne resta uno, "Try different answers", **in cima ai risultati su una riga sua**: sotto le risposte in breve e sopra l'interruttore della watchlist. Così si vede subito, anche sul telefono e anche quando la lista sarà lunga (Load more), e segue lo stesso ordine di `/similar` (film scelto, "Choose another movie", interruttore).
+
+### 19. Core: generi e decenni uno dopo l'altro
+
+- **Generi**: all'inizio si vede solo "First genre"; scelto un genere compare "Second genre (optional)", senza il genere già scelto. Se il primo torna su "Any genre" ("non mi interessa il genere"), il secondo si azzera e sparisce: si torna allo stato iniziale.
+- **Decenni**: all'inizio si vede solo "From"; scelto un decennio compare "To", con solo quel decennio e quelli dopo, più "Any (up to today)". Se "From" torna su "Any decade", "To" si azzera.
+- Sotto le due domande una riga di aiuto: "Optional: pick up to two genres, or skip." e "Optional: pick where to start, then where to stop."
+- **Niente salti**: i due menu stanno in due colonne fisse, quindi il primo resta largo uguale quando il secondo compare o sparisce; il secondo entra sfumando e, quando sparisce, sfuma verso destra prima di sparire. Sul telefono i menu stanno uno sotto l'altro.
+- Senza JavaScript si vedono entrambi i menu come prima; il server continua a togliere doppioni e a scambiare decenni invertiti (`clean_answers`).
+
+File: `feeling_lucky.html`, `quiz.js` (`filterOptions`, `linkSelects`), `recommend.css`. 128 test verdi.
+
+### 20. Core: riepilogo del quiz con la matita e "Done"
+
+- Accanto a ogni risposta del riepilogo, al posto della scritta "Edit", c'è una **matita in un cerchio arancio** che si riempie al passaggio del mouse (nuova icona `edit` in `partials/icons.html`; il JavaScript la copia da un `<template>` nel form). Per i lettori di schermo il pulsante si chiama "Edit: *domanda*".
+- **Da una matita si torna subito al riepilogo**: la domanda si apre con il solo pulsante "Done" (niente "Back"), che riporta al riepilogo. Valgono le stesse regole di "Next" (il tono resta obbligatorio). Arrivando alle domande nel modo normale, i pulsanti restano "Back" e "Next".
+
+File: `icons.html`, `feeling_lucky.html`, `quiz.js`, `recommend.css`. 128 test verdi.
+
+### 21. Core: benvenuto del quiz e transizione dalla home
+
+- **Benvenuto più "suo"**: il dado è su un cerchio già pieno d'arancio e, quando il benvenuto compare, fa un giro con un piccolo rimbalzo; sotto la frase c'è l'anteprima delle quattro domande con le icone (*Mood · Story · Era · Time*), in fila su computer e in 2 + 2 sul telefono.
+- **Transizione dalla home**: la scheda "Feeling lucky" della home (classe `lucky-card` in `index.html`) e il riquadro del benvenuto hanno lo stesso `view-transition-name`, così aprendo il quiz la scheda si allarga fino a diventare il benvenuto e il dado vola al suo posto (e il contrario tornando alla home). Usa le transizioni tra pagine del browser già attive nel sito (`@view-transition` in `base.css`): Chrome, Edge, Safari recenti; negli altri browser resta la dissolvenza normale; niente animazioni con "riduci movimento".
+- **Da verificare su un telefono vero**: nell'emulazione del telefono di Chrome la scheda si restringe tornando alla home ma non si allarga aprendo il quiz. Possibile causa: il browser fotografa il quiz prima che `quiz.js` abbia sistemato i passi. Correzione pronta se serve (benvenuto già visibile dal primo disegno, niente dissolvenza sul primo passo).
+
+File: `index.html`, `feeling_lucky.html`, `recommend.css`. 128 test verdi.
+
+### 22. Core: rifiniture del quiz
+
+- **Domanda del tono**: sotto la domanda c'è "Required: pick one to continue." (nello stesso stile di "Optional: ..." delle altre) e **"Next" compare solo dopo aver scelto un tono**, con una dissolvenza (lo stesso per "Done" arrivando dalla matita). Tolto il messaggio rosso "Pick a mood to continue.", che non serve più.
+- **Domande più corte**: tutte le 40 domande riscritte entro 40 caratteri, così sul telefono stanno in due righe; titolo della domanda un po' più piccolo sotto i 600 px. Nuovo test `test_questions_are_short`.
+- **Transizione dalla home**: anche i pulsanti hanno un `view-transition-name` (`quiz-nav`), così compaiono insieme al riquadro e diventano pieni nello stesso momento; aprendo il quiz direttamente ci sono subito.
+- **Home**: la scheda si chiama "Feeling lucky?", come il benvenuto in cui si trasforma.
+- **Telefono**: l'anteprima *Mood · Story · Era · Time* del benvenuto sta in 2 + 2.
+
+129 test verdi.
+
+### 23. Altro: larghezza della pagina delle statistiche
+
+`core/app/static/css/stats.css`: la griglia della pagina `/stats` passa da 900 a 1200 px di larghezza massima. Non riguarda l'AI.

@@ -1,0 +1,19 @@
+{# Consigli dell'AI, con le stesse schede della watchlist e la percentuale di somiglianza.
+   Variabili che la pagina deve passare:
+   - recommendations: lista di {"movie": film, "score": somiglianza}
+   - saved_ids: id dei film salvati dall'utente, oppure None se non ha fatto login
+   - hide_login_notice (facoltativa): true per non ripetere l'invito al login in una seconda lista #}
+
+{# Da non loggati niente cuore: il login riporta a questa stessa pagina, con gli stessi consigli #}
+{% if saved_ids is none and not hide_login_notice %}
+  {% set here = request.url.path ~ ("?" ~ request.url.query if request.url.query else "") %}
+  <p class="notice"><a href="/login?next_url={{ here | urlencode }}">Log in</a> to save these movies to your watchlist.</p>
+{% endif %}
+
+<div class="results-list">
+  {% for item in recommendations %}
+    {% with movie = item.movie, score = item.score %}
+      {% include "partials/movie_card.html" %}
+    {% endwith %}
+  {% endfor %}
+</div>

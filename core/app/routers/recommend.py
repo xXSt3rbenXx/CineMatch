@@ -1,99 +1,81 @@
-from __future__ import annotations
-
-import os
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse
 import httpx
 
-from app.catalog import get_movie
-from app.templating import templates
+from app.catalog import catalog_options, get_movie
+from app.config import AI_SERVICE_URL
+from app.database import get_watchlist_ids
+from app.quiz import RUNTIME_OPTIONS, TONES, answers_summary, clean_answers, pick_questions, widened_text
+from app.templating import get_current_user, templates
 
 router = APIRouter()
 
-AI_SERVICE_URL = os.getenv("AI_SERVICE_URL", "http://127.0.0.1:8001").rstrip("/")
-AI_TIMEOUT = httpx.Timeout(connect=1.0, read=2.0, write=2.0, pool=1.0)
-DEFAULT_ERROR_MSG = "I consigli non sono al momento disponibili. Riprova tra poco."
+# Tempi massimi del contratto: 1 s per collegarsi all'AI, 2 s per avere la risposta
+AI_TIMEOUT = httpx.Timeout(2.0, connect=1.0)
+DEFAULT_ERROR_MSG = "Recommendations are unavailable right now. Please try again in a moment."
 
 
-def _movie_id(movie: Any) -> int | None:
-    if movie is None:
-        return None
-    if isinstance(movie, dict):
-        return movie.get("id")
-    return getattr(movie, "id", None)
+# Id dei film salvati dall'utente, per il cuore sulle schede; None se non ha fatto login (niente cuore)
+def _saved_ids(request: Request) -> set[int] | None:
+    user = get_current_user(request)
+    return set(get_watchlist_ids(user["id"])) if user else None
 
 
-def _get_watchlist_ids(request: Request) -> list[int]:
-    """Recupera gli ID gia' in watchlist per l'utente loggato, oppure [] se anonimo."""
-    user_id = request.session.get("user_id") if hasattr(request, "session") else None
-    if not user_id:
+# Film da non consigliare (exclude_ids): quelli della watchlist, a meno che l'utente non spunti
+# "Include movies in my watchlist". Senza login non c'è una watchlist da togliere
+def _exclude_ids(saved_ids: set[int] | None, include_watchlist: bool) -> list[int]:
+    if saved_ids is None or include_watchlist:
         return []
-    # TODO: collega qui la query SQLite per restituire i movie_id in watchlist di user_id
-    return []
+    return sorted(saved_ids)
 
 
+# Chiama POST /recommend: restituisce (risposta, None) oppure (None, messaggio d'errore).
+# AI spenta, troppo lenta, con un errore o con una risposta non valida: per l'utente è lo stesso messaggio
 async def _call_ai_service(payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
-    """Invia una richiesta POST /recommend all'AI Service con timeout e gestione errori."""
     try:
         async with httpx.AsyncClient(timeout=AI_TIMEOUT) as client:
             response = await client.post(f"{AI_SERVICE_URL}/recommend", json=payload)
             response.raise_for_status()
             return response.json(), None
-    except (httpx.TimeoutException, httpx.RequestError, httpx.HTTPStatusError, ValueError):
+    except (httpx.HTTPError, ValueError):
         return None, DEFAULT_ERROR_MSG
 
 
-def _hydrate_recommendations(raw_results: Any) -> list[dict[str, Any]]:
-    """Mappa gli ID restituiti dall'AI Service sui metadati del catalogo in memoria."""
-    if not isinstance(raw_results, list):
-        return []
-
-    hydrated: list[dict[str, Any]] = []
-    for item in raw_results:
-        if isinstance(item, dict):
-            mid = item.get("movie_id")
-            score = item.get("score")
-        else:
-            mid = item
-            score = None
-
-        if mid is None:
-            continue
-
-        movie_obj = get_movie(mid)
-        if movie_obj is not None:
-            hydrated.append({"movie": movie_obj, "score": score})
-
+# Dagli id restituiti dall'AI ai film completi del catalogo, ognuno con il suo punteggio.
+# Un id che il Core non conosce (catalogo diverso da quello dell'AI) viene saltato
+def _hydrate_recommendations(results: list[dict] | None) -> list[dict]:
+    hydrated = []
+    for item in results or []:
+        movie = get_movie(item["movie_id"])
+        if movie is not None:
+            hydrated.append({"movie": movie, "score": item["score"]})
     return hydrated
 
 
-# "What do you like?": l'utente sceglie un film, l'AI troverà quelli simili.
+# "What do you like?" in tre momenti: si cerca un film (/similar), lo si conferma (?movie=id)
+# e solo con "Find similar movies" (?movie=id&find=true) si chiedono i consigli all'AI.
 # Aperta a tutti: il login serve solo per salvare i consigli nella watchlist.
 @router.get("/similar", response_class=HTMLResponse)
-async def similar(request: Request, movie: int | None = None):
+async def similar(request: Request, movie: int | None = None, find: bool = False, include_watchlist: bool = False):
     selected = get_movie(movie) if movie is not None else None
-    selected_id = _movie_id(selected)
+    saved_ids = _saved_ids(request)
     recommendations: list[dict[str, Any]] = []
     ai_error: str | None = None
 
-    if selected_id is not None:
-        exclude_ids = _get_watchlist_ids(request)
-        if selected_id not in exclude_ids:
-            exclude_ids.append(selected_id)
-
+    # Il film scelto lo toglie già l'AI dai risultati
+    if selected is not None and find:
         payload = {
             "mode": "similar",
-            "movie_id": selected_id,
-            "exclude_ids": exclude_ids,
+            "movie_id": selected["id"],
+            "exclude_ids": _exclude_ids(saved_ids, include_watchlist),
             "limit": 20,
         }
         data, ai_error = await _call_ai_service(payload)
         if data is not None:
             recommendations = _hydrate_recommendations(data.get("results"))
 
-    # saved_ids=None: la scheda del film scelto non ha il cuore, serve solo come punto di partenza
     return templates.TemplateResponse(
         request,
         "similar.html",
@@ -101,65 +83,77 @@ async def similar(request: Request, movie: int | None = None):
             "title": "What do you like? - CineMatch",
             "movie": selected,
             "movie_id": movie,
-            "saved_ids": None,
+            "find": find,
+            "saved_ids": saved_ids,
+            "include_watchlist": include_watchlist,
             "recommendations": recommendations,
             "ai_error": ai_error,
         },
     )
 
-
-# "Feeling lucky": filtri opzionali sui metadati, ordine per tono e rilassamento automatico dei filtri.
+# "Feeling lucky": un quiz a passi (tono, generi, anni, durata) con riepilogo finale.
+# L'AI filtra con le risposte, ordina per tono e, se i film sono pochi, allenta i filtri.
+# I valori del form arrivano come testo: un menu lasciato su "Any" manda un campo vuoto
 @router.get("/feeling-lucky", response_class=HTMLResponse)
 async def feeling_lucky(
     request: Request,
-    tone: str | None = None,
+    tone: str = "",
     genres: list[str] = Query(default=[]),
-    year_min: int | None = None,
-    year_max: int | None = None,
-    max_runtime: int | None = None,
+    year_min: str = "",
+    year_max: str = "",
+    max_runtime: str = "",
+    include_watchlist: bool = False,
+    edit: bool = False,
 ):
-    clean_genres = [g.strip() for g in genres if g and g.strip()]
-    submitted = any(
-        val is not None
-        for val in (tone, year_min, year_max, max_runtime)
-    ) or bool(clean_genres)
-
-    recommendations: list[dict[str, Any]] = []
+    answers = clean_answers(tone, genres, year_min, year_max, max_runtime)
+    saved_ids = _saved_ids(request)
+    exclude_ids = _exclude_ids(saved_ids, include_watchlist)
+    recommendations: list[dict] = []
     relaxed_filters: list[str] = []
-    applied_filters: dict[str, Any] | None = None
+    applied: dict = {}
+    exact_count = 0
     ai_error: str | None = None
+    form_error: str | None = None
+
+    # Il form si invia sempre con un tono; con edit=1 ("Try different answers") si riapre il form già compilato
+    submitted = bool(tone) and not edit
+    if submitted and answers["tone"] is None:
+        form_error = "Please choose a mood to get your recommendations."
+        submitted = False
 
     if submitted:
-        payload = {
-            "mode": "quiz",
-            "tone": tone,
-            "genres": clean_genres,
-            "year_min": year_min,
-            "year_max": year_max,
-            "max_runtime": max_runtime,
-            "exclude_ids": _get_watchlist_ids(request),
-            "limit": 20,
-        }
+        payload = {"mode": "quiz", **answers, "exclude_ids": exclude_ids, "limit": 20}
         data, ai_error = await _call_ai_service(payload)
         if data is not None:
             recommendations = _hydrate_recommendations(data.get("results"))
             relaxed_filters = data.get("relaxed_filters") or []
-            applied_filters = data.get("applied")
+            applied = data.get("applied") or {}
+            # Quanti dei primi film rispettano tutte le risposte; finché l'AI non lo manda, tutti
+            exact_count = data.get("exact_count", len(recommendations))
 
+    genre_options, decades = catalog_options()
     return templates.TemplateResponse(
         request,
         "feeling_lucky.html",
         {
             "title": "Feeling lucky - CineMatch",
             "submitted": submitted,
-            "selected_tone": tone,
-            "selected_genres": clean_genres,
-            "year_min": year_min,
-            "year_max": year_max,
-            "max_runtime": max_runtime,
+            "edit": edit,
+            "form_error": form_error,
+            "questions": pick_questions(),
+            "tones": TONES,
+            "genre_options": genre_options,
+            "decades": decades,
+            "runtime_options": RUNTIME_OPTIONS,
+            "answers": answers,
+            "summary": answers_summary(answers) if submitted else [],
+            "saved_ids": saved_ids,
+            "include_watchlist": include_watchlist,
+            "excluded_watchlist": bool(exclude_ids),
             "recommendations": recommendations,
+            "exact_count": exact_count,
             "relaxed_filters": relaxed_filters,
-            "applied_filters": applied_filters,
+            "widened": widened_text(relaxed_filters, applied),
             "ai_error": ai_error,
         },
     )

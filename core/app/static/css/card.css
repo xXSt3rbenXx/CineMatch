@@ -79,6 +79,12 @@
   color: var(--text-muted);
 }
 
+/* Percentuale di somiglianza nei consigli dell'AI */
+.meta.match {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .card-tags {
   display: flex;
   flex-wrap: wrap;

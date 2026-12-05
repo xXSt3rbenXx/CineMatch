@@ -228,8 +228,10 @@ header nav form {
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 1rem;
+  background: transparent;
   border: 1px solid var(--accent);
   border-radius: 999px;
+  font-family: inherit;
   font-size: 0.9rem;
   font-weight: 600;
   color: var(--accent);

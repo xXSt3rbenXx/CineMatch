@@ -72,13 +72,6 @@ def test_similar_movie_not_found(client):
     assert "Movie not found" in response.text
 
 
-# "Feeling lucky" per ora mostra solo il segnaposto
-def test_feeling_lucky_placeholder(client):
-    response = client.get("/feeling-lucky")
-    assert response.status_code == 200
-    assert "Coming soon" in response.text
-
-
 # Un film senza voti non mostra 0.0/10; con un voto solo, "vote" al singolare
 def test_card_votes(client):
     assert "No votes yet" in client.get("/similar", params={"movie": 43743}).text  # Fabled, 0 voti

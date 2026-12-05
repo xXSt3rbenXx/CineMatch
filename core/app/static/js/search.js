@@ -15,6 +15,12 @@ document.querySelectorAll(".search").forEach((box) => {
     clear.remove();
     const selected = document.querySelector(".selected-movie .movie-card");
     if (selected) removeCard(selected);
+    // Ciò che serve solo con un film scelto (es. "Find similar movies") sfuma insieme alla scheda;
+    // i 500 ms coincidono con la transizione di .removing
+    document.querySelectorAll("[data-with-selected]").forEach((element) => {
+      element.classList.add("removing");
+      setTimeout(() => element.remove(), 500);
+    });
     const url = new URL(window.location.href);
     url.searchParams.delete("movie");
     history.replaceState(null, "", url.pathname + url.search);

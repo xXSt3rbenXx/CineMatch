@@ -49,6 +49,11 @@ def catalog_numbers() -> dict:
         "sorted_votes": sorted(_catalog["vote_count"]),  # voti di tutti i film, dal meno votato
     }
 
+# Generi e decenni di tutto il catalogo, per i menu del quiz. Calcolati dal catalogo, che può cambiare
+def catalog_options() -> tuple[list[str], list[int]]:
+    genres = sorted({g for value in _catalog["genres"] for g in value.split("|") if g})
+    decades = sorted({year // 10 * 10 for year in _catalog["year"]})
+    return genres, decades
 
 # Un film a caso del catalogo, escludendo gli id dati (es. quelli già in watchlist); None se non ne resta nessuno
 def random_movie(exclude_ids: set[int]) -> dict | None:
