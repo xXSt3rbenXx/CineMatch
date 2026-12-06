@@ -35,7 +35,7 @@
     {# ✓ e cuore: solo per chi ha fatto login #}
     {% if saved_ids is not none %}
       {# Senza JavaScript, dopo il clic si torna a questa stessa pagina #}
-      {% set next_url = request.url.path ~ ("?" ~ request.url.query if request.url.query else "") %}
+      {% set next_url = current_url(request) %}
 
       <span class="card-actions">
 

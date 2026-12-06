@@ -9,25 +9,25 @@
   <title>{{ title }}</title>
 
   {# L'ordine conta: dal più generale al più specifico #}
-  <link rel="stylesheet" href="/static/css/base.css">
-  <link rel="stylesheet" href="/static/css/forms.css">
-  <link rel="stylesheet" href="/static/css/card.css">
-  <link rel="stylesheet" href="/static/css/dialogs.css">
-  <link rel="stylesheet" href="/static/css/watchlist.css">
-  <link rel="stylesheet" href="/static/css/auth.css">
-  <link rel="stylesheet" href="/static/css/home.css">
-  <link rel="stylesheet" href="/static/css/stats.css">
-  <link rel="stylesheet" href="/static/css/recommend.css">
+  <link rel="stylesheet" href="{{ static_url('css/base.css') }}">
+  <link rel="stylesheet" href="{{ static_url('css/forms.css') }}">
+  <link rel="stylesheet" href="{{ static_url('css/card.css') }}">
+  <link rel="stylesheet" href="{{ static_url('css/dialogs.css') }}">
+  <link rel="stylesheet" href="{{ static_url('css/watchlist.css') }}">
+  <link rel="stylesheet" href="{{ static_url('css/auth.css') }}">
+  <link rel="stylesheet" href="{{ static_url('css/home.css') }}">
+  <link rel="stylesheet" href="{{ static_url('css/stats.css') }}">
+  <link rel="stylesheet" href="{{ static_url('css/recommend.css') }}">
 
   {# Icona della scheda: cerchio scuro con il simbolo, il resto è trasparente #}
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
 
   {# Script in quest'ordine: cards.js usa ui.js, search.js usa removeCard() di cards.js #}
-  <script src="/static/js/ui.js" defer></script>
-  <script src="/static/js/cards.js" defer></script>
-  <script src="/static/js/search.js" defer></script>
-  <script src="/static/js/quiz.js" defer></script>
-  <script src="/static/js/load_more.js" defer></script>
+  <script src="{{ static_url('js/ui.js') }}" defer></script>
+  <script src="{{ static_url('js/cards.js') }}" defer></script>
+  <script src="{{ static_url('js/search.js') }}" defer></script>
+  <script src="{{ static_url('js/quiz.js') }}" defer></script>
+  <script src="{{ static_url('js/load_more.js') }}" defer></script>
 </head>
 
 <body>
@@ -72,8 +72,7 @@
       {% else %}
         {# Dopo login o registrazione si torna alla pagina in cui si era (es. i consigli del quiz),
            tranne che da home, login e registrazione #}
-        {% set here = request.url.path ~ ("?" ~ request.url.query if request.url.query else "") %}
-        {% set back = "?next_url=" ~ here | urlencode if request.url.path not in ("/", "/login", "/register") else "" %}
+        {% set back = "?next_url=" ~ current_url(request) | urlencode if request.url.path not in ("/", "/login", "/register") else "" %}
         <a href="/login{{ back }}" class="nav-link">Log in</a>
         <a href="/register{{ back }}" class="nav-button">Register</a>
       {% endif %}

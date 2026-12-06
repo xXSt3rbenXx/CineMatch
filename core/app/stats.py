@@ -75,6 +75,14 @@ def reliable(movies: list[dict]) -> list[dict]:
     return [m for m in movies if m["vote_count"] >= MIN_VOTES] or movies
 
 
+# Divide i film in affidabili e con pochi voti (vedi reliable), mantenendo l'ordine.
+# Se reliable li tiene tutti, la seconda lista resta vuota
+def split_reliable(movies: list[dict]) -> tuple[list[dict], list[dict]]:
+    good = reliable(movies)
+    good_ids = {m["id"] for m in good}
+    return good, [m for m in movies if m["id"] not in good_ids]
+
+
 # I registi più presenti nella lista: prima chi ha più film, a parità chi ha il film col voto più alto.
 # Così la classifica è piena anche quando ogni regista compare una volta sola (il regista mancante non conta)
 def top_directors(movies: list[dict]) -> list[dict]:

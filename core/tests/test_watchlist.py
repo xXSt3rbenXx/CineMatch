@@ -12,7 +12,9 @@ def test_add_requires_login(client):
     response = client.post("/watchlist/add", data={"movie_id": 11}, follow_redirects=False)
     assert response.status_code == 303
     assert response.headers["location"] == "/login"
-
+    # Con next_url il login riporta alla pagina da cui si è partiti
+    response = client.post("/watchlist/add", data={"movie_id": 11, "next_url": "/?movie=11"}, follow_redirects=False)
+    assert response.headers["location"] == "/login?next_url=/%3Fmovie%3D11"
 
 # Dal JavaScript, da non loggato, la risposta è un errore 401
 def test_add_requires_login_fetch(client):
@@ -74,10 +76,12 @@ def in_order(text, titles):
     return positions == sorted(positions)
 
 
-# Da non loggato la pagina rimanda al login
+# Da non loggato la pagina rimanda al login, che poi riporta qui con gli stessi filtri
 def test_watchlist_requires_login(client):
     response = client.get("/watchlist", follow_redirects=False)
     assert response.headers["location"] == "/login?next_url=/watchlist"
+    response = client.get("/watchlist", params={"genre": "Drama", "sort": "title"}, follow_redirects=False)
+    assert response.headers["location"] == "/login?next_url=/watchlist%3Fgenre%3DDrama%26sort%3Dtitle"
 
 
 # Watchlist vuota: compare l'invito a cercare un film

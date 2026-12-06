@@ -1,33 +1,25 @@
-from urllib.parse import urlencode
-
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app import stats
 from app.catalog import catalog_numbers, get_movie, random_movie
 from app.database import add_to_watchlist, get_watchlist, remove_from_watchlist, set_watched
-from app.templating import get_current_user, templates, wants_json
+from app.templating import current_url, get_current_user, login_required, templates, wants_json
 from app.security import safe_next
 
 from app.watchlist_filters import (
-    RUNTIME_OPTIONS, SORT_OPTIONS, STATUS_OPTIONS, apply_filters, menu_options, sort_movies,
+    RUNTIME_OPTIONS, SORT_OPTIONS, STATUS_OPTIONS, apply_filters, clean_filters, clear_filters_url,
+    menu_options, sort_movies,
 )
 
 router = APIRouter()
-
-
-# Risposta per chi non ha fatto login: 401 al JavaScript, altrimenti rimando alla pagina di login
-def login_required(request: Request):
-    if wants_json(request):
-        return JSONResponse({"error": "login required"}, status_code=401)
-    return RedirectResponse("/login", status_code=303)
 
 
 @router.post("/watchlist/add")
 def watchlist_add(request: Request, movie_id: int = Form(...), next_url: str = Form("/")):
     user = get_current_user(request)
     if user is None:
-        return login_required(request)
+        return login_required(request, next_url)
     if get_movie(movie_id) is not None:  # salviamo solo film che esistono nel catalogo
         add_to_watchlist(user["id"], movie_id)
     if wants_json(request):
@@ -39,7 +31,7 @@ def watchlist_add(request: Request, movie_id: int = Form(...), next_url: str = F
 def watchlist_remove(request: Request, movie_id: int = Form(...), next_url: str = Form("/")):
     user = get_current_user(request)
     if user is None:
-        return login_required(request)
+        return login_required(request, next_url)
     remove_from_watchlist(user["id"], movie_id)
     if wants_json(request):
         return {"saved": False}
@@ -56,7 +48,7 @@ def watchlist_watched(
 ):
     user = get_current_user(request)
     if user is None:
-        return login_required(request)
+        return login_required(request, next_url)
     set_watched(user["id"], movie_id, watched)
     if wants_json(request):
         return {"watched": watched}
@@ -84,8 +76,8 @@ def watchlist_page(
 ):
     user = get_current_user(request)
     if user is None:
-        # Dopo il login l'utente tornerà alla watchlist
-        return RedirectResponse("/login?next_url=/watchlist", status_code=303)
+        # Dopo il login si torna alla watchlist, con gli stessi filtri
+        return login_required(request, current_url(request))
 
     movies, watched_ids = saved_movies(user["id"])
 
@@ -99,48 +91,25 @@ def watchlist_page(
 
     # Voci dei menu, calcolate su tutta la watchlist (prima di filtrare)
     genres, decades = menu_options(movies)
+    filters = clean_filters(genres, decades, genre, decade, runtime, status)
+    sort = sort if sort in SORT_OPTIONS else "recent"
 
-    # Valori non validi o non più presenti (es. hai tolto l'ultimo film di quel genere): li ignoriamo
-    if genre not in genres:
-        genre = ""
-    if not decade.isdigit() or int(decade) not in decades:
-        decade = ""
-    if runtime not in RUNTIME_OPTIONS:
-        runtime = ""
-    if status not in STATUS_OPTIONS:
-        status = ""
-    if sort not in SORT_OPTIONS:
-        sort = "recent"
-
-    movies = apply_filters(movies, watched_ids, genre, decade, runtime, status)
-    movies = sort_movies(movies, sort)
+    movies = sort_movies(apply_filters(movies, watched_ids, **filters), sort)
 
     # Con un filtro attivo il contatore parla dei film mostrati ("Showing 3 of 42 movies · 1 watched").
     # L'ordinamento non conta: cambia l'ordine, non quanti film si vedono
-    filtered = any([genre, decade, runtime, status])
+    filtered = any(filters.values())
     if filtered:
         watched_count = sum(1 for m in movies if m["id"] in watched_ids)
 
     # Con "Highest rated" e "Lowest rated" i film con pochi voti vanno in fondo, in una sezione a parte:
-    # il loro voto TMDB non è affidabile (es. 10 con 1 voto). Se lo sono tutti, stats.reliable li tiene tutti
+    # il loro voto TMDB non è affidabile (es. 10 con 1 voto)
     few_votes = []
     if sort in ("rating", "lowest"):
-        reliable = stats.reliable(movies)
-        reliable_ids = {m["id"] for m in reliable}
-        few_votes = [m for m in movies if m["id"] not in reliable_ids]
-        movies = reliable
+        movies, few_votes = stats.split_reliable(movies)
 
     # Film scelto dalla ricerca in cima alla pagina (?movie=id), per poterlo aggiungere
     selected = get_movie(movie) if movie is not None else None
-
-    # "Clear" toglie solo i filtri: l'ordinamento e il film scelto con la ricerca restano
-    keep = {}
-    if sort != "recent":
-        keep["sort"] = sort
-    if selected is not None:
-        keep["movie"] = selected["id"]
-    clear_url = "/watchlist?" + urlencode(keep) if keep else "/watchlist"
-
 
     return templates.TemplateResponse(
         request,
@@ -151,23 +120,20 @@ def watchlist_page(
             "few_votes": few_votes,
             "min_votes": stats.MIN_VOTES,
             "genres": genres,
-            "genre": genre,
             "decades": decades,
-            "decade": decade,
-            "runtime": runtime,
             "runtime_options": RUNTIME_OPTIONS,
             "sort": sort,
             "sort_options": SORT_OPTIONS,
             "saved_ids": {m["id"] for m in movies + few_votes},
             "watched_ids": watched_ids,
-            "status": status,
             "status_options": STATUS_OPTIONS,
             "total": total,
             "watched_count": watched_count,
             "none_watched": none_watched,
             "all_watched": all_watched,
             "filtered": filtered,
-            "clear_url": clear_url,
+            "clear_url": clear_filters_url(sort, selected["id"] if selected else None),
+            **filters,  # genre, decade, runtime, status già ripuliti
             "movie": selected,
             "movie_id": movie,
         },
@@ -178,7 +144,7 @@ def watchlist_page(
 def stats_page(request: Request, skip: int | None = None):
     user = get_current_user(request)
     if user is None:
-        return RedirectResponse("/login?next_url=/stats", status_code=303)
+        return login_required(request, current_url(request))
 
     movies, watched_ids = saved_movies(user["id"])
     numbers = catalog_numbers()

@@ -1,4 +1,5 @@
 # Filtri e ordinamento della watchlist: funzioni pure, testabili senza HTTP, login né database
+from urllib.parse import urlencode
 
 SORT_OPTIONS = {
     "recent": "Recently added",
@@ -64,3 +65,24 @@ def sort_movies(movies, sort):
     if sort == "oldest":
         return sorted(movies, key=lambda m: m["year"])
     return list(movies)
+
+
+# Valori dei filtri arrivati nell'indirizzo: quelli non validi o non più presenti
+# (es. hai tolto l'ultimo film di quel genere) diventano "", cioè nessun filtro
+def clean_filters(genres, decades, genre="", decade="", runtime="", status=""):
+    return {
+        "genre": genre if genre in genres else "",
+        "decade": decade if decade.isdigit() and int(decade) in decades else "",
+        "runtime": runtime if runtime in RUNTIME_OPTIONS else "",
+        "status": status if status in STATUS_OPTIONS else "",
+    }
+
+
+# Indirizzo di "Clear": toglie solo i filtri, l'ordinamento e il film scelto con la ricerca restano
+def clear_filters_url(sort="recent", movie_id=None):
+    keep = {}
+    if sort != "recent":
+        keep["sort"] = sort
+    if movie_id is not None:
+        keep["movie"] = movie_id
+    return "/watchlist?" + urlencode(keep) if keep else "/watchlist"

@@ -171,12 +171,20 @@ if (quiz) {
   });
   back.addEventListener("click", () => show(current - 1));
 
-  // Invio con Enter prima del riepilogo: si va al passo successivo invece di inviare
+  // Invio con Enter prima del riepilogo: si va al passo successivo invece di inviare.
+  // Dal riepilogo l'indirizzo lo costruiamo noi, solo con le risposte date:
+  // /feeling-lucky?tone=musical invece di ...&genres=&genres=&year_min=... (per il server è uguale)
   quiz.addEventListener("submit", (event) => {
+    event.preventDefault();
     if (current !== last) {
-      event.preventDefault();
       next.click();
+      return;
     }
+    const params = new URLSearchParams();
+    for (const [name, value] of new FormData(quiz)) {
+      if (value) params.append(name, value);
+    }
+    window.location.href = quiz.action + "?" + params;
   });
 
   // Si parte dal benvenuto, oppure dal passo indicato in data-start (riepilogo o tono dimenticato)

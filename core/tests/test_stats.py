@@ -1,5 +1,5 @@
 from app.stats import (
-    bars, decades, duration, overview, popularity, ratings, records, taste, top_directors, top_genres, votes, watch_next,
+    bars, decades, duration, overview, popularity, ratings, records, split_reliable, taste, top_directors, top_genres, votes, watch_next,
 )
 
 # Film inventati: bastano i campi che usano le statistiche, niente catalogo né database
@@ -225,3 +225,12 @@ def test_votes():
 def test_top_genres_limit():
     assert len(top_genres(MOVIES, limit=2)) == 2
     assert len(top_genres(MOVIES, limit=10)) == 3
+
+
+def test_split_reliable():
+    few = {"id": 9, "vote_count": 3}
+    many = [{"id": 1, "vote_count": 500}, few, {"id": 2, "vote_count": 80}]
+    # I film con pochi voti finiscono nella seconda lista, l'ordine resta quello di partenza
+    assert split_reliable(many) == ([many[0], many[2]], [few])
+    # Nessun film con abbastanza voti: li teniamo tutti, la seconda lista è vuota
+    assert split_reliable([few]) == ([few], [])

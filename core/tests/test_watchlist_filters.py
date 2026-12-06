@@ -1,4 +1,6 @@
-from app.watchlist_filters import apply_filters, decade_of, menu_options, sort_movies
+from app.watchlist_filters import (
+    apply_filters, clean_filters, clear_filters_url, decade_of, menu_options, sort_movies,
+)
 
 # Film inventati: bastano i campi che usano i filtri, niente catalogo né database
 MOVIES = [
@@ -77,3 +79,26 @@ def test_sort_recent_keeps_order():
     result = sort_movies(MOVIES, "recent")
     assert ids(result) == [1, 2, 3, 4]
     assert result is not MOVIES
+
+
+def test_clean_filters_keeps_valid_values():
+    genres, decades = menu_options(MOVIES)
+    assert clean_filters(genres, decades, "Drama", "1990", "120", "watched") == {
+        "genre": "Drama", "decade": "1990", "runtime": "120", "status": "watched",
+    }
+
+
+def test_clean_filters_drops_invalid_values():
+    genres, decades = menu_options(MOVIES)
+    # Genere e decennio non presenti nella lista, durata e stato non previsti, decennio non numerico
+    assert clean_filters(genres, decades, "Western", "1950", "100", "seen") == {
+        "genre": "", "decade": "", "runtime": "", "status": "",
+    }
+    assert clean_filters(genres, decades, decade="199x")["decade"] == ""
+
+
+def test_clear_filters_url():
+    assert clear_filters_url() == "/watchlist"
+    assert clear_filters_url("rating") == "/watchlist?sort=rating"
+    assert clear_filters_url(movie_id=7) == "/watchlist?movie=7"
+    assert clear_filters_url("oldest", 7) == "/watchlist?sort=oldest&movie=7"

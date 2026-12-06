@@ -301,3 +301,49 @@ File: `quiz.py`, `routers/recommend.py`, `routers/auth.py`, `base.html`, `login.
 - Nuova icona `arrow-up` in `icons.html`.
 
 File: `routers/recommend.py`, `partials/recommendations.html`, `similar.html`, `feeling_lucky.html`, `icons.html`, `base.html`, `recommend.css`, `load_more.js`, test. 134 test verdi.
+
+### 28. Core: pulizie (avviso di httpx, un solo helper per il login)
+
+- **`httpx2==2.18.0`** in `core/requirements.txt`: Starlette 1.10 lo vuole per il `TestClient` dei test, e l'avviso di deprecazione sparisce. `httpx` resta: lo usa l'app (client dell'AI e locandine). Dopo il pull: `pip install -r requirements.txt` nel venv del Core.
+- **`login_required(request, next_url)`** e **`current_url(request)`** in `templating.py`: un solo modo di mandare al login chi non è loggato (401 al JavaScript, altrimenti `/login?next_url=...`). La watchlist e le statistiche passano l'indirizzo completo, quindi dopo il login si ritrovano anche i filtri (es. `/watchlist?genre=Drama`); i POST della watchlist passano il loro `next_url`. `current_url` è usabile anche nei template e sostituisce le tre copie dell'espressione in `base.html`, `recommendations.html` e `movie_card.html`.
+
+134 test verdi, senza avvisi.
+
+### 29. Core: `watchlist_page` divisa in funzioni più piccole
+
+Nessun cambiamento visibile: la pagina della watchlist si comporta come prima.
+
+- **`clean_filters`** in `watchlist_filters.py`: i valori dei filtri arrivati nell'indirizzo che non sono validi o non esistono più (es. un genere di cui hai tolto l'ultimo film) diventano "", cioè nessun filtro. Restituisce un dizionario che la route passa così com'è ad `apply_filters` e al template.
+- **`clear_filters_url`** in `watchlist_filters.py`: l'indirizzo di "Clear", che toglie i filtri ma tiene l'ordinamento e il film scelto con la ricerca.
+- **`split_reliable`** in `stats.py` (accanto a `reliable`, e non in `watchlist_filters.py` perché `stats.py` importa già quel file): divide i film in affidabili e con pochi voti per "Highest/Lowest rated".
+- La route passa da circa 90 a circa 65 righe e fa solo da regia; le tre funzioni hanno test unitari.
+
+File: `routers/watchlist.py`, `watchlist_filters.py`, `stats.py`, `test_watchlist_filters.py`, `test_stats.py`. 138 test verdi.
+
+### 30. Decisione: le locandine restano sincrone (nessuna modifica al codice)
+
+Ci eravamo chiesti se rendere asincrone le richieste delle locandine a TMDB, come il client dell'AI (`httpx.AsyncClient` in `routers/recommend.py`). Abbiamo deciso di lasciarle come sono.
+
+- **Contesto.** `/api/poster/{movie_id}` (`routers/movies.py`) è una route `def` normale che chiama `get_poster_url` in `posters.py`, cioè `httpx.get` sincrono. FastAPI esegue le route `def` nel threadpool, quindi l'attesa di TMDB occupa un thread ma non blocca il server né le altre richieste.
+- **Perché basta così.** La cache in memoria fa sì che ogni film chieda la locandina a TMDB una sola volta. Il timeout è breve (1 s per collegarsi, 2 s in tutto) e il Circuit Breaker (3 errori, poi 30 s di pausa) smette subito di chiamare TMDB quando non risponde, mostrando il placeholder. Le locandine si caricano solo quando si apre una scheda (`loading="lazy"`), quindi le richieste sono poche.
+- **Perché l'AI invece è asincrona.** La chiamata all'AI sta dentro la pagina dei consigli (`async def`), che non può rispondere finché l'AI non ha finito; la locandina è una richiesta separata del browser, già in parallelo al resto.
+- **Quando rivederla.** Se con molti utenti insieme il threadpool (40 thread di default) si riempisse, si passa a `httpx.AsyncClient` con lo stesso schema del client dell'AI: cambiano solo `posters.py` e la route.
+
+### 31. Core: CSS e JS si aggiornano da soli nel browser
+
+- **`static_url(path)`** in `templating.py`, usabile nei template: `{{ static_url('css/base.css') }}` diventa `/static/css/base.css?v=<data di modifica>`. Quando un file cambia cambia anche l'indirizzo, quindi il browser scarica la versione nuova invece di tenere quella in cache: dopo un pull non serve più Ctrl+Shift+R. La data si legge a ogni pagina (pochi microsecondi), quindi va bene anche modificando i CSS a server acceso. Se il file non esiste l'indirizzo resta normale.
+- `base.html` usa `static_url` per tutti i CSS e JS (la favicon resta com'è).
+- Nuovo `tests/test_templating.py` (3 test).
+
+141 test verdi.
+
+### 32. Core: indirizzo pulito per i risultati del quiz
+
+- In `quiz.js`, all'invio dal riepilogo l'indirizzo si costruisce solo con le risposte date: `/feeling-lucky?tone=musical` invece di `...&genres=&genres=&year_min=&year_max=&max_runtime=`. Per il server è uguale (un campo mancante vale come vuoto), quindi `routers/recommend.py` non cambia. I campi del form non vengono disattivati, così tornando indietro col browser il quiz funziona ancora.
+- Senza JavaScript il form si invia come prima, con i campi vuoti. Gli altri indirizzi del sito (filtri e "Clear" della watchlist, interruttore dei consigli) erano già puliti.
+
+141 test verdi.
+
+### 33. AI Service: pandas allineato al Core
+
+- `ai-service/requirements.txt`: `pandas==3.0.6` → `pandas==3.1.1`, la stessa versione del Core e di `scripts/build_catalog.py`, così il catalogo si legge allo stesso modo nei due servizi. Dopo il pull: `pip install -r requirements.txt` nel venv dell'AI Service.
