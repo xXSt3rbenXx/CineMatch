@@ -17,6 +17,11 @@ AI_TIMEOUT = httpx.Timeout(2.0, connect=1.0)
 DEFAULT_ERROR_MSG = "Recommendations are unavailable right now. Please try again in a moment."
 
 
+# Si chiedono all'AI fino a 100 film in una volta sola; la pagina ne mostra 20 alla volta con "Load more"
+AI_LIMIT = 100
+PAGE_SIZE = 20
+
+
 # Id dei film salvati dall'utente, per il cuore sulle schede; None se non ha fatto login (niente cuore)
 def _saved_ids(request: Request) -> set[int] | None:
     user = get_current_user(request)
@@ -70,7 +75,7 @@ async def similar(request: Request, movie: int | None = None, find: bool = False
             "mode": "similar",
             "movie_id": selected["id"],
             "exclude_ids": _exclude_ids(saved_ids, include_watchlist),
-            "limit": 20,
+            "limit": AI_LIMIT,
         }
         data, ai_error = await _call_ai_service(payload)
         if data is not None:
@@ -87,6 +92,7 @@ async def similar(request: Request, movie: int | None = None, find: bool = False
             "saved_ids": saved_ids,
             "include_watchlist": include_watchlist,
             "recommendations": recommendations,
+            "page_size": PAGE_SIZE,
             "ai_error": ai_error,
         },
     )
@@ -122,14 +128,18 @@ async def feeling_lucky(
         submitted = False
 
     if submitted:
-        payload = {"mode": "quiz", **answers, "exclude_ids": exclude_ids, "limit": 20}
+        payload = {"mode": "quiz", **answers, "exclude_ids": exclude_ids, "limit": AI_LIMIT}
         data, ai_error = await _call_ai_service(payload)
         if data is not None:
             recommendations = _hydrate_recommendations(data.get("results"))
             relaxed_filters = data.get("relaxed_filters") or []
             applied = data.get("applied") or {}
+            # Con filtri allentati il contratto prevede al massimo 20 film, quindi niente "Load more":
+            # il Core lo garantisce comunque, anche se l'AI ne mandasse di più
+            if relaxed_filters:
+                recommendations = recommendations[:PAGE_SIZE]
             # Quanti dei primi film rispettano tutte le risposte; finché l'AI non lo manda, tutti
-            exact_count = data.get("exact_count", len(recommendations))
+            exact_count = min(data.get("exact_count", len(recommendations)), len(recommendations))
 
     genre_options, decades = catalog_options()
     return templates.TemplateResponse(
@@ -151,6 +161,7 @@ async def feeling_lucky(
             "include_watchlist": include_watchlist,
             "excluded_watchlist": bool(exclude_ids),
             "recommendations": recommendations,
+            "page_size": PAGE_SIZE,
             "exact_count": exact_count,
             "relaxed_filters": relaxed_filters,
             "widened": widened_pills(relaxed_filters, applied),

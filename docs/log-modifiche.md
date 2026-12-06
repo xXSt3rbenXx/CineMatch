@@ -287,3 +287,17 @@ Non sostituisce l'AI vero: serve solo a provare il Core.
 - **Log in e Register che riportano alla pagina**: anche i link dell'header (e "Register"/"Log in" sotto i form) passano `next_url`, così dopo l'accesso o la registrazione si torna ai consigli del quiz invece che alla home. La route `POST /register` accetta `next_url`, controllato con `safe_next` come il login. Dalla home, dal login e dalla registrazione i link restano senza `next_url`.
 
 File: `quiz.py`, `routers/recommend.py`, `routers/auth.py`, `base.html`, `login.html`, `register.html`, `feeling_lucky.html`, `similar.html`, `partials/recommendations.html`, `partials/watchlist_toggle.html`, `card.css`, `forms.css`, `recommend.css`, test. 132 test verdi.
+
+### 26. Core: login e registrazione centrati sul telefono
+
+`core/app/static/css/auth.css`: sotto i 600 px il riquadro di login e registrazione sta a metà tra header e footer (`main:has(> .auth-box)` in colonna flex centrata, `box-sizing: border-box` perché non esca dallo schermo). Su computer non cambia niente. Non riguarda l'AI.
+
+### 27. Core: "Load more" nei consigli
+
+- Il Core chiede all'AI **`limit: 100`** sia in similar sia nel quiz, con una sola chiamata (costanti `AI_LIMIT` e `PAGE_SIZE` in `routers/recommend.py`).
+- La pagina mostra **20 film alla volta**: sotto l'ultima scheda "Showing x of y" (y = film arrivati davvero), poi "Load more" e "Back to top". Finiti i film, "Load more" sparisce. Con 20 film o meno la riga non c'è.
+- **Quiz con filtri allentati**: il Core tiene comunque al massimo 20 film e non mostra mai "Load more", anche se l'AI ne mandasse di più (come dice il contratto, §4).
+- Nuovo `static/js/load_more.js`: nasconde i film dopo i primi 20, li mostra a gruppi con una dissolvenza, porta il focus sulla prima scheda nuova; "Back to top" scorre dolcemente fino al titolo della lista (`id="results"`). Senza JavaScript si vedono tutti i film e "Back to top" funziona lo stesso (è un'ancora).
+- Nuova icona `arrow-up` in `icons.html`.
+
+File: `routers/recommend.py`, `partials/recommendations.html`, `similar.html`, `feeling_lucky.html`, `icons.html`, `base.html`, `recommend.css`, `load_more.js`, test. 134 test verdi.

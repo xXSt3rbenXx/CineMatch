@@ -77,8 +77,18 @@
 /* ---------- Schermi piccoli ---------- */
 
 @media (max-width: 600px) {
+  /* Sul telefono il riquadro sta a metà tra header e footer (su computer resta in alto, come le altre pagine) */
+  main:has(> .auth-box) {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
   .auth-box {
-    margin: 1rem auto;
+    /* border-box: la larghezza comprende padding e bordo, così il riquadro non esce dallo schermo */
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0 auto;
     padding: 1.5rem 1.25rem;
   }
 }

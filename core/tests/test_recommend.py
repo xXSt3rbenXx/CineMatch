@@ -4,7 +4,9 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 import httpx
+import pandas as pd
 
+from app.catalog import CATALOG_PATH
 from app.main import app
 
 
@@ -193,3 +195,31 @@ def test_header_login_returns_here(client):
     assert 'href="/login?next_url=/feeling-lucky%3Ftone%3Dlight" class="nav-link"' in text
     assert 'href="/register?next_url=/feeling-lucky%3Ftone%3Dlight" class="nav-button"' in text
     assert 'href="/login" class="nav-link"' in client.get("/").text
+
+
+# Load more: si chiedono 100 film; con più di 20 la lista ha "Showing x of y", "Load more" e "Back to top"
+def test_similar_asks_100_and_pages(client):
+    ids = pd.read_csv(CATALOG_PATH, usecols=["id"])["id"].head(25).tolist()
+    answer = dict(FAKE_AI, results=[{"movie_id": i, "score": 0.5} for i in ids])
+    mock_call = AsyncMock(return_value=(answer, None))
+    with patch("app.routers.recommend._call_ai_service", new=mock_call):
+        text = client.get("/similar", params={"movie": 157336, "find": "true"}).text
+    assert mock_call.await_args.args[0]["limit"] == 100
+    assert 'data-load-more="20"' in text and "Showing 25 of 25" in text
+    assert 'id="results"' in text and 'href="#results"' in text
+    # Con 20 film o meno niente Load more
+    with patch("app.routers.recommend._call_ai_service", new=AsyncMock(return_value=(FAKE_AI, None))):
+        assert "data-load-more" not in client.get("/similar", params={"movie": 157336, "find": "true"}).text
+
+
+# Quiz con filtri allentati: al massimo 20 film e niente Load more, anche se l'AI ne mandasse di più
+def test_quiz_relaxed_never_pages(client):
+    ids = pd.read_csv(CATALOG_PATH, usecols=["id"])["id"].head(25).tolist()
+    answer = {"results": [{"movie_id": i, "score": 0.5} for i in ids], "relaxed_filters": ["runtime"],
+              "exact_count": 3, "applied": {"genres": [], "year_min": None, "year_max": None, "max_runtime": None}}
+    mock_call = AsyncMock(return_value=(answer, None))
+    with patch("app.routers.recommend._call_ai_service", new=mock_call):
+        text = client.get("/feeling-lucky", params={"tone": "light", "max_runtime": "95"}).text
+    assert mock_call.await_args.args[0]["limit"] == 100
+    assert text.count('class="movie-card') == 20
+    assert "data-load-more" not in text and "Load more" not in text

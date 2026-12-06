@@ -2,6 +2,8 @@
    Variabili che la pagina deve passare:
    - recommendations: lista di {"movie": film, "score": somiglianza}
    - saved_ids: id dei film salvati dall'utente, oppure None se non ha fatto login
+   - page_size: quanti film mostrare alla volta; con più film compaiono "Load more" e "Back to top"
+     (load_more.js), che riporta al titolo della lista con id="results"
    - hide_login_notice (facoltativa): true per non ripetere l'invito al login in una seconda lista #}
 
 {# Da non loggati niente cuore: il login riporta a questa stessa pagina, con gli stessi consigli #}
@@ -10,10 +12,24 @@
   <p class="notice login-notice"><a href="/login?next_url={{ here | urlencode }}">Log in</a> to save these movies to your watchlist.</p>
 {% endif %}
 
-<div class="results-list">
+{# Con più di page_size film: load_more.js nasconde quelli dopo i primi e li mostra a gruppi.
+   Senza JavaScript si vedono tutti, e "Back to top" (un'ancora) funziona lo stesso #}
+{% set paged = recommendations|length > page_size %}
+<div class="results-list" {% if paged %}data-load-more="{{ page_size }}"{% endif %}>
   {% for item in recommendations %}
     {% with movie = item.movie, score = item.score %}
       {% include "partials/movie_card.html" %}
     {% endwith %}
   {% endfor %}
+
+  {% if paged %}
+    {# Prima quanti film si vedono, sotto i pulsanti; "Load more" lo mostra load_more.js #}
+    <div class="load-more">
+      <p class="load-more-count" data-count aria-live="polite">Showing {{ recommendations|length }} of {{ recommendations|length }}</p>
+      <div class="load-more-actions">
+        <button type="button" class="pill-button" data-more hidden>Load more</button>
+        <a href="#results" class="pill-button" data-top>{{ icon("arrow-up") }} Back to top</a>
+      </div>
+    </div>
+  {% endif %}
 </div>

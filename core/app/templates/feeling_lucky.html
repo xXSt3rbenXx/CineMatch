@@ -23,7 +23,7 @@
     {% set widened_movies = recommendations[exact_count:] %}
 
     {% if exact %}
-      <h2 class="zone-title">{{ "Matches all your answers" if widened_movies else "Recommended for you" }}</h2>
+      <h2 class="zone-title" id="results">{{ "Matches all your answers" if widened_movies else "Recommended for you" }}</h2>
       {# L'interruttore della watchlist sta sotto il primo titolo dei risultati #}
       {% include "partials/watchlist_toggle.html" %}
       {% with recommendations = exact %}{% include "partials/recommendations.html" %}{% endwith %}

@@ -42,16 +42,52 @@
   margin-bottom: 2rem;
 }
 
-/* Pulsante piccolo, come "Details": è un comando secondario, non deve pesare quanto i risultati */
-.results-controls .pill-button {
+/* Pulsanti piccoli, come "Details": sono comandi secondari, non devono pesare quanto i risultati */
+.results-controls .pill-button,
+.load-more .pill-button {
   gap: 0.4rem;
   padding: 0.3rem 0.85rem;
   font-size: 0.8rem;
 }
 
-.results-controls .pill-button .icon {
+.results-controls .pill-button .icon,
+.load-more .pill-button .icon {
   width: 15px;
   height: 15px;
+}
+
+/* ---------- Load more (similar e quiz, vedi load_more.js) ---------- */
+
+/* Sotto l'ultima scheda: "Showing x of y" e sotto "Load more" e "Back to top" */
+.load-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
+}
+
+.load-more-count {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.load-more-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+/* hidden deve vincere sul display dei pulsanti */
+.load-more [hidden] {
+  display: none;
+}
+
+/* Le schede mostrate con "Load more" entrano sfumando */
+.movie-card.revealed {
+  animation: fade-in 0.4s ease-out;
 }
 
 /* Invito al login sotto il titolo dei consigli: stesso posto e stesse misure dell'interruttore della watchlist
@@ -545,7 +581,8 @@ input:focus-visible + .choice-body {
   .quiz-fields label,
   .quiz-fields label.leaving,
   .quiz-intro .mode-icon .icon,
-  .quiz-nav [data-next] {
+  .quiz-nav [data-next],
+  .movie-card.revealed {
     animation: none;
   }
 
