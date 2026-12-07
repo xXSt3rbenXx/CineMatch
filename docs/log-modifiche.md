@@ -369,3 +369,11 @@ Ci eravamo chiesti se rendere asincrone le richieste delle locandine a TMDB, com
   - da 3 registi in su le schede si allungano fino all'altezza di Ratings;
   - con 1 o 2 restano in alto e sotto compare l'invito "Add more movies".
 - 153 test verdi.
+
+### 36. Contratto allineato al Core
+
+Solo testo in `docs/ai-contract.md`, nessun cambiamento a cosa deve fare l'AI:
+- la casella "Include movies in my watchlist" (spenta di default) è diventata l'interruttore "Hide movies already in my watchlist" (acceso di default): il comportamento è lo stesso, di default i film salvati non vengono consigliati;
+- "Try different answers" è sopra i risultati, non sotto;
+- il Core non controlla `catalog_version` (il contratto diceva il contrario); versione di esempio aggiornata a `50ace13fc9b2`;
+- nei test dell'AI aggiunti i casi nuovi: 422 per un genere che non esiste, `exact_count`, al massimo 20 film quando si allenta.

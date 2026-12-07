@@ -22,12 +22,12 @@ Riferimento unico per le parti in comune. Chi cambia qualcosa qui avvisa gli alt
 ## 2. `GET /health`
 
 ```json
-{ "status": "ok", "catalog_version": "1cbe923bdda3" }
+{ "status": "ok", "catalog_version": "50ace13fc9b2" }
 ```
 
 - `catalog_version` è il campo `version` di `dataset/catalog/meta.json`.
 - L'endpoint serve all'healthcheck del compose.
-- Il Core confronta la versione con la sua: se è diversa registra un avviso, ma non si blocca.
+- Il Core per ora non la controlla: serve a capire a colpo d'occhio se Core e AI usano lo stesso catalogo (es. dopo un pull senza aver rigenerato `dataset/catalog`).
 
 ## 3. `POST /recommend`
 
@@ -44,16 +44,16 @@ Un solo endpoint. Il campo `mode` sceglie la strategia (Strategy Registry).
 | `year_max` | int o null | no | compreso nell'intervallo; null = nessun limite |
 | `max_runtime` | int o null | no | minuti, compreso; null = nessun limite |
 | `tone` | string | solo in `quiz` | una delle chiavi del §5 |
-| `exclude_ids` | list[int] | no (default `[]`) | film da non restituire: la watchlist dell'utente, se non spunta "Include movies in my watchlist" (vedi sotto) |
+| `exclude_ids` | list[int] | no (default `[]`) | film da non restituire: la watchlist dell'utente, se l'interruttore "Hide movies already in my watchlist" è acceso (vedi sotto) |
 | `limit` | int | no (default `20`) | da 1 a 100; il Core chiede 100 per il "Load more". In `quiz` vale solo se non si allenta niente, altrimenti la risposta ha al massimo 20 film (vedi §4) |
 
 In `similar` i campi del quiz vengono ignorati.
 
-**Film già in watchlist.** In tutte e due le pagine l'utente trova la casella "Include movies in my watchlist", **spenta di default**: normalmente vede solo film che non ha ancora salvato.
-- Casella spenta e utente con il login fatto: il Core manda in `exclude_ids` gli id della sua watchlist.
-- Casella spuntata, oppure utente senza login: il Core manda una lista vuota.
+**Film già in watchlist.** In tutte e due le pagine, sopra i risultati, l'utente trova l'interruttore "Hide movies already in my watchlist", **acceso di default**: normalmente vede solo film che non ha ancora salvato.
+- Interruttore acceso e utente con il login fatto: il Core manda in `exclude_ids` gli id della sua watchlist.
+- Interruttore spento, oppure utente senza login: il Core manda una lista vuota.
 
-L'AI non sa niente della casella né della watchlist: toglie semplicemente gli id che riceve.
+L'AI non sa niente dell'interruttore né della watchlist: toglie semplicemente gli id che riceve.
 
 ```json
 { "mode": "similar", "movie_id": 155, "exclude_ids": [13, 680], "limit": 100 }
@@ -115,7 +115,7 @@ L'AI non sa niente della casella né della watchlist: toglie semplicemente gli i
 ### Regole comuni
 - **Deterministico**: stessa richiesta, stessa risposta. Niente casualità (niente shuffle o sample).
 - **Ordinamento stabile**: a parità di punteggio vince il film con **più voti** (`vote_count`). Se anche i voti sono uguali, vince l'**id più basso**.
-- I film in `exclude_ids` vengono tolti **prima** di ordinare e di allentare i filtri. Quando contiene la watchlist (casella "Include movies in my watchlist" non spuntata), i risultati sono tutti film nuovi per l'utente.
+- I film in `exclude_ids` vengono tolti **prima** di ordinare e di allentare i filtri. Quando contiene la watchlist (interruttore "Hide movies already in my watchlist" acceso), i risultati sono tutti film nuovi per l'utente.
 
 ### `similar` ("What do you like?")
 - Cosine similarity tra l'embedding del film scelto e tutti gli altri film.
@@ -226,9 +226,9 @@ Gli ultimi cinque toni sono stati aggiunti dopo: le keywords sono verificate, ma
 - il client verso l'AI, con i timeout;
 - un finto AI con lo stesso formato, per lavorare in parallelo;
 - le pagine "What do you like?" e "Feeling lucky", con:
-  - la casella "Include movies in my watchlist", spenta di default: se non è spuntata, il Core manda in `exclude_ids` i film della watchlist;
+  - l'interruttore "Hide movies already in my watchlist", acceso di default: se è acceso, il Core manda in `exclude_ids` i film della watchlist;
   - il "Load more" (20 film per volta, fino a 100): in "What do you like?" sempre, in "Feeling lucky" solo se `relaxed_filters` è vuoto;
-  - in "Feeling lucky", sotto i risultati, "Try different answers", che riapre il form con le risposte già compilate;
+  - in "Feeling lucky", sopra i risultati, "Try different answers", che riapre il form con le risposte già compilate;
   - i risultati del quiz in due sezioni, esatti e allentati, usando `exact_count`;
   - la percentuale di somiglianza;
   - il messaggio sui filtri allentati;
@@ -236,9 +236,9 @@ Gli ultimi cinque toni sono stati aggiunti dopo: le keywords sono verificate, ma
 
 ### Test dell'AI Service
 Come per il Core, i test si lanciano con `pytest` e devono passare prima di ogni push. Coprono almeno:
-- **il contratto**, con il `TestClient` di FastAPI: formato di `/health` e di `/recommend` (nomi e tipi dei campi), 404 per un film inesistente, 422 per un input non valido (tono sconosciuto, più di 2 generi, anni invertiti, `limit` fuori da 1–100);
+- **il contratto**, con il `TestClient` di FastAPI: formato di `/health` e di `/recommend` (nomi e tipi dei campi, compreso `exact_count`), 404 per un film inesistente, 422 per un input non valido (tono sconosciuto, genere che non esiste, più di 2 generi, anni invertiti, `limit` fuori da 1–100);
 - **`similar`**: il film scelto e gli `exclude_ids` non compaiono mai, i risultati sono al massimo `limit`, la stessa richiesta dà sempre la stessa risposta;
-- **`quiz`**: i filtri (generi in OR, anni e durata compresi), l'ordine per tono e poi per voti e id, l'allentamento nell'ordine giusto (durata, anni, generi) con `relaxed_filters` e `applied` corretti, il risultato mai vuoto.
+- **`quiz`**: i filtri (generi in OR, anni e durata compresi), l'ordine per tono e poi per voti e id, l'allentamento nell'ordine giusto (durata, anni, generi) con `relaxed_filters` e `applied` corretti, il risultato mai vuoto; gli esatti sempre prima degli allentati, con `exact_count` giusto; al massimo 20 film quando si allenta, fino a `limit` quando non si allenta.
 
 Per non caricare il modello vero a ogni test conviene usare un mini catalogo e degli embedding finti, scritti a mano. `build_catalog.py` fa già così: accetta un codificatore da sostituire nei test.
 
