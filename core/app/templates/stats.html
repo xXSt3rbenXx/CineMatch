@@ -3,14 +3,15 @@
 
 {% block content %}
 
-  {# Grafico a barre orizzontali, usato da generi e decenni: le larghezze arrivano già calcolate da stats.py #}
-  {% macro bar_list(items) %}
-    <ul class="bar-list">
+  {# Grafico a barre orizzontali, usato da generi, decenni e temi: le larghezze arrivano già calcolate da stats.py.
+     Con counts=false niente numeri a destra (i temi: conta solo quanto pesano rispetto al primo) #}
+  {% macro bar_list(items, counts=true) %}
+    <ul class="bar-list{{ '' if counts else ' no-count' }}">
       {% for item in items %}
         <li>
           <span class="bar-label">{{ item.label }}</span>
           <span class="bar-track"><span class="bar-fill" style="width: {{ item.width }}%"></span></span>
-          <span class="bar-count">{{ item.count }}</span>
+          {% if counts %}<span class="bar-count">{{ item.count }}</span>{% endif %}
         </li>
       {% endfor %}
     </ul>
@@ -88,6 +89,31 @@
         {{ bar_list(decades) }}
       </section>
 
+      {# Solo se almeno un tema compare in 2 film o più #}
+      {% if themes %}
+        <section class="stats-section stats-wide">
+          <h2>Themes you love</h2>
+          <p class="stats-intro">What your movies keep coming back to.</p>
+          <p class="stats-verdict">{{ themes.phrase }}</p>
+          {{ bar_list(themes.bars, counts=false) }}
+          {# Gli altri temi, come pillole: il testo del pulsante cambia da aperto (stats.css) #}
+          {% if themes.extra %}
+            <details class="more-themes">
+              <summary>
+                <span class="when-closed">Show {{ themes.extra|length }} more theme{{ "s" if themes.extra|length != 1 }}</span>
+                <span class="when-open">Show fewer themes</span>
+              </summary>
+              <div class="theme-chips">
+                {% for theme in themes.extra %}<span class="chip">{{ theme }}</span>{% endfor %}
+              </div>
+              {% if themes.minor %}
+                <p class="stats-note">…plus {{ themes.minor }} minor theme{{ "s that show" if themes.minor != 1 else " that shows" }} up in at least two of your movies.</p>
+              {% endif %}
+            </details>
+          {% endif %}
+        </section>
+      {% endif %}
+
       <section class="stats-section stats-wide">
         <h2>Your taste</h2>
         <p class="stats-intro">Big hits or hidden gems? Based on how many people rated your movies on TMDB.</p>
@@ -101,7 +127,9 @@
         
         <p class="stats-verdict">
           {% if taste.verdict == "mainstream" %}You love the big hits
-          {% elif taste.verdict == "mixed" %}A mix of big hits and lesser-known movies
+          {% elif taste.verdict == "mostly_mainstream" %}Mostly big hits, with some lesser-known picks
+          {% elif taste.verdict == "mixed" %}A perfect mix of big hits and lesser-known movies
+          {% elif taste.verdict == "mostly_niche" %}Mostly lesser-known movies, with some big hits
           {% else %}You dig for hidden gems{% endif %}
         </p>
         
@@ -120,7 +148,7 @@
 
       </section>
 
-      <section class="stats-section">
+      <section class="stats-section stats-directors">
         <h2>Directors</h2>
         <p class="stats-intro">The directors behind your list.</p>
         {% if directors %}
@@ -133,6 +161,13 @@
               </li>
             {% endfor %}
           </ol>
+          {# Uno o due registi: le schede restano in alto e lo spazio sotto lo riempie l'invito ad aggiungere film #}
+          {% if directors|length <= 2 %}
+            <div class="stats-empty directors-more">
+              <p class="stats-note">Save more movies to grow your directors' ranking.</p>
+              <a href="/watchlist#search" class="pill-button">{{ icon("search") }} Add more movies</a>
+            </div>
+          {% endif %}
         {% else %}
           {# Succede solo se nessun film salvato ha il regista nel catalogo #}
           <div class="stats-empty">

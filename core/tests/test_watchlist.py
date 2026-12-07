@@ -299,6 +299,21 @@ def test_stats_page(client):
         assert f"<h2>{section}</h2>" in text
 
 
+# I temi: la trilogia di Star Wars ha in comune "jedi", "space opera"... Con un film solo nessun tema si ripete
+def test_stats_themes(client):
+    login_user(client)
+    client.post("/watchlist/add", data={"movie_id": 11}, headers=FETCH)
+    assert "Themes you love" not in client.get("/stats").text
+    for movie_id in (1891, 1892):
+        client.post("/watchlist/add", data={"movie_id": movie_id}, headers=FETCH)
+    text = client.get("/stats").text
+    assert "<h2>Themes you love</h2>" in text
+    assert "3 of your movies are about" in text
+    assert "Space opera" in text
+    # 11 temi in comune: 5 barre e 6 pillole, nessun tema minore
+    assert "Show 6 more themes" in text
+    assert "minor theme" not in text
+
 
 # Basta un film perché la pagina mostri tutte le sezioni
 def test_stats_one_movie(client):
@@ -307,6 +322,7 @@ def test_stats_one_movie(client):
     text = client.get("/stats").text
     for section in ["Overview", "Genres", "Decades", "Your taste", "Directors", "Ratings", "Records", "Watch next"]:
         assert f"<h2>{section}</h2>" in text
+        assert "grow your directors' ranking" in text  # un solo regista: sotto c'è l'invito ad aggiungere film
 
 
 # Tutto visto: Watch next mostra un film a caso che non è nella watchlist, e il pulsante per cambiarlo

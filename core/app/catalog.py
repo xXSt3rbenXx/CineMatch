@@ -2,10 +2,12 @@ import re
 import unicodedata
 import pandas as pd
 
+from collections import Counter
 from difflib import SequenceMatcher
 from pathlib import Path
 
 from app.stats import MIN_VOTES
+from app.theme_words import THEME_ALIASES
 
 
 # Il file generato da scripts/build_catalog.py (si trova nella cartella principale del progetto)
@@ -47,13 +49,27 @@ def catalog_numbers() -> dict:
         # Solo i film con un voto affidabile, come per i film dell'utente (vedi stats.ratings)
         "average_rating": float(_catalog.loc[_catalog["vote_count"] >= MIN_VOTES, "vote_average"].mean()),
         "sorted_votes": sorted(_catalog["vote_count"]),  # voti di tutti i film, dal meno votato
+        "keyword_counts": keyword_counts(),
     }
+
+
+# In quanti film del catalogo compare ogni keyword (vedi stats.themes). Vuoto se il catalogo non le ha
+def keyword_counts() -> Counter:
+    if "keywords" not in _catalog:
+        return Counter()
+    counts = Counter()
+    for value in _catalog["keywords"]:
+        # Accorpate come in stats.themes: un film con "gay" e "lgbt" conta una volta sola
+        counts.update({THEME_ALIASES.get(k, k) for k in value.split("|") if k})
+    return counts
+
 
 # Generi e decenni di tutto il catalogo, per i menu del quiz. Calcolati dal catalogo, che può cambiare
 def catalog_options() -> tuple[list[str], list[int]]:
     genres = sorted({g for value in _catalog["genres"] for g in value.split("|") if g})
     decades = sorted({year // 10 * 10 for year in _catalog["year"]})
     return genres, decades
+
 
 # Un film a caso del catalogo, escludendo gli id dati (es. quelli già in watchlist); None se non ne resta nessuno
 def random_movie(exclude_ids: set[int]) -> dict | None:
@@ -69,6 +85,8 @@ def get_movie(movie_id: int) -> dict | None:
         return None
     movie = _catalog.loc[movie_id].to_dict()
     movie["genres"] = movie["genres"].split("|")  # da "Crime|Comedy" a ["Crime", "Comedy"]
+    # Le keywords di TMDB (i temi del film); lista vuota se il film o il catalogo non le hanno
+    movie["keywords"] = [k for k in movie.get("keywords", "").split("|") if k]
     return movie
 
 

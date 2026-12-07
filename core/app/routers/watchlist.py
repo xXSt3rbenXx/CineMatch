@@ -172,6 +172,7 @@ def stats_page(request: Request, skip: int | None = None):
             "overview": stats.overview(movies, watched_ids),
             "genres": genres,
             "decades": decades,
+            "themes": stats.themes(movies, numbers["keyword_counts"]),
             "taste": stats.taste(movies, numbers["sorted_votes"], numbers["average_rating"]),
             "directors": stats.top_directors(movies),
             "ratings": stats.ratings(movies, numbers["average_rating"]),

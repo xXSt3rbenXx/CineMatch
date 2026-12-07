@@ -77,3 +77,11 @@ def test_card_votes(client):
     assert "No votes yet" in client.get("/similar", params={"movie": 43743}).text  # Fabled, 0 voti
     text = client.get("/similar", params={"movie": 89861}).text  # Stiff Upper Lips, 1 voto
     assert "1 vote<" in text and "/10" in text
+
+
+# Le keywords del catalogo arrivano come lista, e il catalogo sa in quanti film compare ognuna
+def test_get_movie_keywords(client):
+    from app.catalog import catalog_numbers, get_movie
+    star_wars = get_movie(11)
+    assert "jedi" in star_wars["keywords"]
+    assert catalog_numbers()["keyword_counts"]["jedi"] >= 3

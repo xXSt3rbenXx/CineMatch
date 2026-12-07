@@ -1,5 +1,22 @@
+from app.theme_words import DEFAULT_PHRASE, HIDDEN_THEMES, PHRASES, THEME_ALIASES
+
 from app.stats import (
-    bars, decades, duration, overview, popularity, ratings, records, split_reliable, taste, top_directors, top_genres, votes, watch_next,
+    bars, 
+    decades, 
+    duration, 
+    overview, 
+    popularity, 
+    ratings, 
+    records, 
+    split_reliable, 
+    taste, 
+    theme_label,
+    theme_phrase,
+    themes, 
+    top_directors, 
+    top_genres, 
+    votes, 
+    watch_next,
 )
 
 # Film inventati: bastano i campi che usano le statistiche, niente catalogo né database
@@ -90,10 +107,14 @@ def test_taste():
     assert result["least_known"] is None
 
 
-# Solo film molto votati: mainstream; solo film poco votati: nicchia
+# Una fascia ogni 20 punti di popolarità: C 80, B 60, A 40, D 20, un film senza quasi voti 0
 def test_taste_verdicts():
+    unknown = dict(MOVIES[3], id=9, vote_count=10)
     assert taste([MOVIES[2]], CATALOG_VOTES, 6.1)["verdict"] == "mainstream"
-    assert taste([MOVIES[3]], CATALOG_VOTES, 6.1)["verdict"] == "niche"
+    assert taste([MOVIES[1]], CATALOG_VOTES, 6.1)["verdict"] == "mostly_mainstream"
+    assert taste([MOVIES[0]], CATALOG_VOTES, 6.1)["verdict"] == "mixed"
+    assert taste([MOVIES[3]], CATALOG_VOTES, 6.1)["verdict"] == "mostly_niche"
+    assert taste([unknown], CATALOG_VOTES, 6.1)["verdict"] == "niche"
 
 
 def test_taste_empty():
@@ -234,3 +255,94 @@ def test_split_reliable():
     assert split_reliable(many) == ([many[0], many[2]], [few])
     # Nessun film con abbastanza voti: li teniamo tutti, la seconda lista è vuota
     assert split_reliable([few]) == ([few], [])
+
+
+# Film con i soli temi: bastano id e keywords
+def theme_movies(*keywords):
+    return [{"id": n, "keywords": k} for n, k in enumerate(keywords)]
+
+
+def test_themes_most_repeated_first():
+    movies = theme_movies(["heist", "murder"], ["heist", "murder", "paris"], ["heist"], ["paris"])
+    result = themes(movies, {})
+    assert [b["label"] for b in result["bars"]] == ["Heist", "Murder", "Paris"]
+    assert result["bars"][0]["width"] == 100  # la barra più lunga è piena, le altre in proporzione
+    assert result["extra"] == []
+    assert result["minor"] == 0
+    assert result["phrase"] == "3 heists saved. Your watchlist has a getaway car outside."
+
+
+def test_themes_need_two_movies():
+    # Un tema in un film solo non si ripete; ripetuto nello stesso film conta una volta
+    assert themes(theme_movies(["heist", "heist"], ["paris"]), {}) is None
+    assert themes([], {}) is None
+
+
+def test_themes_ties_rarest_first():
+    movies = theme_movies(["murder", "time travel"], ["murder", "time travel"])
+    result = themes(movies, {"murder": 189, "time travel": 51})
+    assert [b["label"] for b in result["bars"]] == ["Time travel", "Murder"]
+
+
+def test_themes_hidden():
+    movies = theme_movies(["nudity", "heist"], ["nudity", "heist"])
+    assert [b["label"] for b in themes(movies, {})["bars"]] == ["Heist"]
+
+
+def test_themes_extra_and_minor():
+    # 25 temi in comune tra due film: 5 barre, 15 pillole, 5 temi minori solo contati
+    keywords = [f"theme {n:02}" for n in range(25)]
+    result = themes(theme_movies(keywords, keywords), {})
+    assert len(result["bars"]) == 5
+    assert result["extra"][0] == "Theme 05"  # le pillole continuano l'ordine delle barre
+    assert len(result["extra"]) == 15
+    assert result["minor"] == 5
+    # Con 12 temi: 7 pillole e nessun tema minore
+    result = themes(theme_movies(keywords[:12], keywords[:12]), {})
+    assert len(result["extra"]) == 7
+    assert result["minor"] == 0
+
+
+def test_themes_without_keywords():
+    # Catalogo senza la colonna keywords: i film non hanno temi e la sezione non c'è
+    assert themes([{"id": 1}, {"id": 2}], {}) is None
+
+
+def test_theme_label():
+    assert theme_label("world war ii") == "World war II"
+    assert theme_label("fbi") == "FBI"
+    assert theme_label("time travel") == "Time travel"
+
+
+    assert theme_label("new york city") == "New York city"
+    assert theme_label("brooklyn new york city") == "Brooklyn New York city"
+    assert theme_label("george w. bush") == "George W. Bush"
+    assert theme_label("middle-earth (tolkien)") == "Middle-earth (Tolkien)"
+    assert theme_label("national security agency (nsa)") == "National security agency (NSA)"
+    assert theme_label("washington d.c.") == "Washington D.C."
+
+
+def test_themes_aliases():
+    # "gay" e "lgbt" sono lo stesso tema: nello stesso film contano una volta, in due film fanno 2
+    result = themes(theme_movies(["gay", "lgbt"], ["homosexuality"]), {})
+    assert [b["label"] for b in result["bars"]] == ["LGBTQ+"]
+    assert result["phrase"].startswith("2 LGBTQ+ stories.")
+
+
+def test_theme_phrase():
+    # Frase scritta apposta, oppure quella di riserva con il nome del tema sistemato
+    assert theme_phrase("time travel", 4).startswith("4 time travel movies.")
+    assert theme_phrase("cold war", 2) == "2 of your movies are about cold war. Coincidence? We don't think so."
+    assert "New York" in theme_phrase("new york", 3)
+
+
+# Ogni frase usa solo {n} (e {theme} quella di riserva), e nessuna è per un tema nascosto
+def test_theme_phrases_file():
+    for keyword, phrase in PHRASES.items():
+        assert keyword == keyword.lower()
+        assert keyword not in HIDDEN_THEMES
+        assert keyword not in THEME_ALIASES  # le frasi vanno sul nome accorpato (es. "lgbtq+")
+        assert theme_label("dc comics") == "DC comics"
+        assert "{n}" in phrase
+        phrase.format(n=2)  # niente segnaposto sconosciuti
+    assert DEFAULT_PHRASE.format(n=2, theme="heist").startswith("2 of your movies")

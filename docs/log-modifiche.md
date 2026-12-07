@@ -347,3 +347,25 @@ Ci eravamo chiesti se rendere asincrone le richieste delle locandine a TMDB, com
 ### 33. AI Service: pandas allineato al Core
 
 - `ai-service/requirements.txt`: `pandas==3.0.6` → `pandas==3.1.1`, la stessa versione del Core e di `scripts/build_catalog.py`, così il catalogo si legge allo stesso modo nei due servizi. Dopo il pull: `pip install -r requirements.txt` nel venv dell'AI Service.
+
+### 34. Core: sezione "Themes you love" nelle statistiche
+
+- **Catalogo** (`catalog.py`): `get_movie` restituisce anche `keywords` come lista (vuota se il catalogo non ha la colonna); `catalog_numbers()["keyword_counts"]` dice in quanti film del catalogo compare ogni keyword.
+- **`stats.themes(movies, catalog_counts)`**: i temi che compaiono in almeno 2 film della watchlist (un tema conta una volta per film). Ordine: prima i temi presenti in più film; a parità, il più raro nel catalogo ("time travel" dice di più di "murder"); poi alfabetico. `HIDDEN_THEMES` esclude temi espliciti o delicati e quelli che ripetono un genere; `THEME_ACRONYMS` scrive le sigle in maiuscolo ("World war II", "DC comics", "NASA").
+- **Pagina** (`stats.html`, `stats.css`): sezione a tutta larghezza dopo Generi e Decenni. Le prime 5 come barre **senza numeri** (sarebbero bassi: conta quanto pesano rispetto al primo); sotto, "Show N more themes" (`<details>`, senza JavaScript) apre fino a 15 temi come pillole, e una riga conta i temi minori rimasti. Una frase sul primo tema (per ora una frase di riserva uguale per tutti). Se nessun tema si ripete la sezione non c'è.
+- Test in `test_stats.py`, `test_watchlist.py`, `test_movies.py`: 150 test verdi.
+
+### 35. Core: statistiche rifinite (temi, gusto, registi)
+
+- **Themes you love**:
+  - frase in riquadro (come "Your taste") con una riga introduttiva sopra;
+  - 151 frasi scritte apposta per i temi più diffusi, nel nuovo `app/theme_words.py`;
+  - in `theme_words.py` anche tutte le liste: temi nascosti, sigle in maiuscolo, nomi propri ("New York", "Middle-earth (Tolkien)") e accorpamenti (`gay`, `lgbt` e `homosexuality` → un solo tema "LGBTQ+", contato una volta per film anche in `catalog.keyword_counts`);
+  - "Show N more themes" è una pillola piccola come "Load more", che si riempie al passaggio del mouse solo con il mouse (`@media (hover: hover)`), e le pillole dei temi extra sono giustificate.
+- **Your taste in 5 fasce uguali** (`stats.TASTE_LEVELS`): da "You love the big hits" a "You dig for hidden gems", passando per "Mostly big hits…", "A perfect mix…", "Mostly lesser-known…". La soglia della gemma nascosta ha un nome suo, `HIDDEN_GEM_MAX` (50).
+- **Directors**:
+  - ogni regista è una mini scheda con il numero centrato sul lato;
+  - podio oro, argento e bronzo spenti, dal quarto in poi lilla;
+  - da 3 registi in su le schede si allungano fino all'altezza di Ratings;
+  - con 1 o 2 restano in alto e sotto compare l'invito "Add more movies".
+- 153 test verdi.

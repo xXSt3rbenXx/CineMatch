@@ -46,6 +46,11 @@
   font-weight: 600;
 }
 
+/* Frase in riquadro seguita dalle barre (i temi): un po' di respiro */
+.stats-verdict + .bar-list {
+  margin-top: 1.25rem;
+}
+
 /* Sezione senza dati (es. nessun regista) */
 .stats-empty {
   display: flex;
@@ -148,6 +153,93 @@
   list-style: none;
 }
 
+/* "Show more themes": freccia che ruota e testo diverso da aperto */
+.more-themes {
+  margin-top: 1rem;
+}
+
+/* Pillola piccola, come "Load more" nei consigli: si vede che si clicca, ma resta secondaria */
+.more-themes summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.85rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  list-style: none;
+  transition: background 0.2s, color 0.2s;
+}
+
+.more-themes summary::-webkit-details-marker {
+  display: none;
+}
+
+.more-themes summary::before {
+  content: "▸";
+  transition: transform 0.2s;
+}
+
+/* Solo con il mouse: sul telefono il tocco lascerebbe la pillola piena (come .pill-button in base.css) */
+@media (hover: hover) {
+  .more-themes summary:hover {
+    background: var(--accent);
+    color: var(--bg);
+  }
+}
+
+.more-themes[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.more-themes .when-open,
+.more-themes[open] .when-closed {
+  display: none;
+}
+
+.more-themes[open] .when-open {
+  display: inline;
+}
+
+.theme-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+}
+
+/* Righe "giustificate": le pillole si allargano fino a riempire la riga, come il testo giustificato */
+.theme-chips .chip {
+  flex-grow: 1;
+  text-align: center;
+}
+
+/* ...tranne l'ultima riga: questo spazio vuoto si prende quasi tutto il posto avanzato,
+   così le ultime pillole restano della loro misura, allineate a sinistra */
+.theme-chips::after {
+  content: "";
+  flex-grow: 1000;
+}
+
+.more-themes .stats-note {
+  margin-top: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .more-themes summary,
+  .more-themes summary::before {
+    transition: none;
+  }
+}
+
+/* Senza la colonna dei numeri (i temi) */
+.bar-list.no-count {
+  grid-template-columns: auto 1fr;
+}
+
 .bar-list li {
   display: contents;
 }
@@ -216,39 +308,80 @@
 
 /* ---------- Directors ---------- */
 
-/* Numeri della classifica in cerchietti arancio, come i passi della home */
+/* La sezione è alta quanto quella accanto (Ratings): la lista prende tutto lo spazio sotto il titolo */
+.stats-directors {
+  display: flex;
+  flex-direction: column;
+}
+
 .directors {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.6rem;
   margin: 0;
   padding: 0;
   list-style: none;
   counter-reset: rank;
 }
 
-/* Tre colonne: numero, nome, pillola coi film; sotto il nome, su tutta la larghezza, il film migliore */
+/* Ogni regista è una mini scheda, come quelle dei film. Dentro, tre colonne: il numero, centrato
+   sull'altezza della scheda; il nome; la pillola coi film. Sotto il nome, fino in fondo, il film migliore */
 .directors li {
   display: grid;
   grid-template-columns: 1.75rem minmax(0, 1fr) auto;
+  align-content: center;
   align-items: center;
   column-gap: 0.75rem;
   row-gap: 0.15rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--bg);
+  border-radius: var(--radius);
   counter-increment: rank;
+}
+
+/* Da tre registi in su la lista e le schede si allungano fino in fondo alla sezione, alta quanto Ratings.
+   Con uno o due resterebbero schede enormi: stanno in alto, e sotto c'è l'invito ad aggiungere film */
+.directors:has(> li:nth-child(3)),
+.directors:has(> li:nth-child(3)) li {
+  flex: 1;
+}
+
+.directors-more {
+  flex: 1;
+  justify-content: center;
 }
 
 .directors li::before {
   content: counter(rank);
+  grid-row: 1 / 3;
   display: flex;
   align-items: center;
   justify-content: center;
   width: 1.75rem;
   height: 1.75rem;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--rank-color);
   border-radius: 50%;
+  background: color-mix(in srgb, var(--rank-color) 15%, transparent);
   font-size: 0.85rem;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--rank-color);
+}
+
+/* Podio: oro, argento e bronzo spenti, intonati al tema scuro; dal quarto in poi un lilla tenue */
+.directors li {
+  --rank-color: #8B90D9;
+}
+
+.directors li:nth-child(1) {
+  --rank-color: #C9A84C;
+}
+
+.directors li:nth-child(2) {
+  --rank-color: #AEB4C0;
+}
+
+.directors li:nth-child(3) {
+  --rank-color: #B5835A;
 }
 
 .director-name {
