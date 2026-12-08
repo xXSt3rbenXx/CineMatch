@@ -1,3 +1,4 @@
+import json
 import re
 import unicodedata
 import pandas as pd
@@ -13,9 +14,13 @@ from app.theme_words import THEME_ALIASES
 # Il file generato da scripts/build_catalog.py (si trova nella cartella principale del progetto)
 CATALOG_PATH = Path(__file__).resolve().parents[2] / "dataset" / "catalog" / "catalog.csv"
 
+# Nella stessa cartella: meta.json con la versione del catalogo, da confrontare con quella dell'AI
+META_PATH = CATALOG_PATH.parent / "meta.json"
+
 # Il catalogo resta in memoria: viene caricato una volta sola, all'avvio
 _catalog = None
 _search = None  # i titoli in versione "pulita", per la ricerca (vedi normalize)
+_version = None  # la versione letta da meta.json (vedi catalog_version)
 
 # Correzione degli errori di battitura nella ricerca (vedi similar_titles)
 TYPO_MIN_LETTERS = 4     # sotto queste lettere niente correzione: le parole corte somigliano a tutto
@@ -23,7 +28,7 @@ TYPO_SIMILARITY = 0.75   # quanto deve somigliare l'inizio del titolo: circa un 
 
 
 def load_catalog() -> None:
-    global _catalog, _search
+    global _catalog, _search, _version
     if not CATALOG_PATH.exists():
         raise RuntimeError(
             "catalog.csv mancante: dalla cartella principale lancia "
@@ -40,6 +45,20 @@ def load_catalog() -> None:
         "compact": words.str.replace(" ", ""),             # "thegodfatherpartii"
         "no_article": words.str.replace(r"^(the|a|an) ", "", regex=True).str.replace(" ", ""),
     })
+    _version = read_version()
+
+
+# Versione del catalogo scritta da build_catalog.py in meta.json; None se il file manca o non si legge.
+# Si legge all'avvio insieme al CSV, così è la versione del catalogo che il Core ha davvero in memoria
+def read_version() -> str | None:
+    try:
+        return json.loads(META_PATH.read_text(encoding="utf-8")).get("version")
+    except (OSError, ValueError):
+        return None
+
+
+def catalog_version() -> str | None:
+    return _version
   
 
 # Numeri di tutto il catalogo, per confrontare i gusti dell'utente nella pagina delle statistiche.

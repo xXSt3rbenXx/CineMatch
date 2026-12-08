@@ -85,3 +85,16 @@ def test_get_movie_keywords(client):
     star_wars = get_movie(11)
     assert "jedi" in star_wars["keywords"]
     assert catalog_numbers()["keyword_counts"]["jedi"] >= 3
+
+
+# La versione del catalogo è quella di meta.json; senza il file (o con un file rotto) è None
+def test_catalog_version(client, tmp_path, monkeypatch):
+    import json
+    from app import catalog
+    meta = json.loads(catalog.META_PATH.read_text(encoding="utf-8"))
+    assert catalog.catalog_version() == meta["version"]
+
+    monkeypatch.setattr(catalog, "META_PATH", tmp_path / "meta.json")
+    assert catalog.read_version() is None
+    (tmp_path / "meta.json").write_text("{non json", encoding="utf-8")
+    assert catalog.read_version() is None

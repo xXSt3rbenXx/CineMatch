@@ -17,7 +17,7 @@ Riferimento unico per le parti in comune. Chi cambia qualcosa qui avvisa gli alt
 - Il Core usa un timeout di **1 s per la connessione e 2 s per la lettura** verso l'AI. Per l'AI non c'è Circuit Breaker: c'è solo sulle locandine TMDB.
 - Obiettivo di prestazioni: risposta entro **300 ms**, da misurare sul prototipo.
 
-> **Nota:** le route dell'AI possono essere normali `def` (sincrone). Il calcolo con NumPy è lavoro di CPU: dentro un `async def` bloccherebbe l'unico thread che gestisce le richieste, e il servizio non risponderebbe a nessun altro (nemmeno a `/health`) finché il calcolo non finisce. Con `def`, FastAPI esegue ogni richiesta in un thread a parte. Il Core invece usa un client asincrono, perché aspetta l'AI e TMDB: le due scelte sono indipendenti e non cambiano il contratto.
+> **Nota:** le route dell'AI possono essere normali `def` (sincrone). Il calcolo con NumPy è lavoro di CPU: dentro un `async def` bloccherebbe l'unico thread che gestisce le richieste, e il servizio non risponderebbe a nessun altro (nemmeno a `/health`) finché il calcolo non finisce. Con `def`, FastAPI esegue ogni richiesta in un thread a parte. Il Core invece chiama l'AI con un client asincrono (`httpx.AsyncClient`), perché aspetta la rete e non calcola; le locandine di TMDB passano da una route `def` con client sincrono, che FastAPI esegue nel threadpool. Le scelte dei due servizi sono indipendenti e non cambiano il contratto.
 
 ## 2. `GET /health`
 
@@ -27,7 +27,7 @@ Riferimento unico per le parti in comune. Chi cambia qualcosa qui avvisa gli alt
 
 - `catalog_version` è il campo `version` di `dataset/catalog/meta.json`.
 - L'endpoint serve all'healthcheck del compose.
-- Il Core per ora non la controlla: serve a capire a colpo d'occhio se Core e AI usano lo stesso catalogo (es. dopo un pull senza aver rigenerato `dataset/catalog`).
+- Il Core la confronta con la propria: alla prima risposta riuscita di `POST /recommend` chiede `GET /health` e, se le versioni sono diverse, scrive un avviso nel suo log ("Catalogo diverso tra Core e AI"). Il controllo non blocca niente e l'utente non lo vede; si ripete dopo una chiamata fallita all'AI, che potrebbe essere stata riavviata con un altro catalogo.
 
 ## 3. `POST /recommend`
 

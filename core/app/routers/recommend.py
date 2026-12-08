@@ -1,16 +1,18 @@
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse
 import httpx
 
-from app.catalog import catalog_options, get_movie
+from app.catalog import catalog_options, catalog_version, get_movie
 from app.config import AI_SERVICE_URL
 from app.database import get_watchlist_ids
 from app.quiz import RUNTIME_OPTIONS, TONES, answers_summary, clean_answers, pick_questions, widened_pills
 from app.templating import get_current_user, templates
 
 router = APIRouter()
+logger = logging.getLogger("uvicorn.error")  # il logger di uvicorn: la riga esce come "WARNING:" (gialla nel terminale)
 
 # Tempi massimi del contratto: 1 s per collegarsi all'AI, 2 s per avere la risposta
 AI_TIMEOUT = httpx.Timeout(2.0, connect=1.0)
@@ -36,16 +38,43 @@ def _exclude_ids(saved_ids: set[int] | None, include_watchlist: bool) -> list[in
     return sorted(saved_ids)
 
 
-# Chiama POST /recommend: restituisce (risposta, None) oppure (None, messaggio d'errore).
-# AI spenta, troppo lenta, con un errore o con una risposta non valida: per l'utente è lo stesso messaggio
 async def _call_ai_service(payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    global _version_checked
     try:
         async with httpx.AsyncClient(timeout=AI_TIMEOUT) as client:
             response = await client.post(f"{AI_SERVICE_URL}/recommend", json=payload)
             response.raise_for_status()
-            return response.json(), None
+            data = response.json()
+            if not _version_checked:
+                await _check_catalog_version(client)
+            return data, None
     except (httpx.HTTPError, ValueError):
+        # L'AI potrebbe essere stata riavviata con un altro catalogo: alla prossima risposta si ricontrolla
+        _version_checked = False
         return None, DEFAULT_ERROR_MSG
+
+
+# Core e AI devono usare lo stesso catalogo (relazione di design, ADR 2). Alla prima risposta riuscita
+# il Core legge la versione dell'AI da GET /health e, se è diversa dalla sua, scrive un avviso nel log.
+# Il controllo non tocca mai l'utente: se /health non risponde si riprova alla risposta successiva
+_version_checked = False
+
+
+async def _check_catalog_version(client: httpx.AsyncClient) -> None:
+    global _version_checked
+    try:
+        response = await client.get(f"{AI_SERVICE_URL}/health")
+        response.raise_for_status()
+        ai_version = response.json().get("catalog_version")
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return
+    _version_checked = True
+    core_version = catalog_version()
+    if core_version and ai_version != core_version:
+        logger.warning(
+            "Catalogo diverso tra Core (%s) e AI (%s): rigenera dataset/catalog e riavvia i servizi",
+            core_version, ai_version,
+        )
 
 
 # Dagli id restituiti dall'AI ai film completi del catalogo, ognuno con il suo punteggio.

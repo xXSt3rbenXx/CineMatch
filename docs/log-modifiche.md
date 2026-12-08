@@ -377,3 +377,40 @@ Solo testo in `docs/ai-contract.md`, nessun cambiamento a cosa deve fare l'AI:
 - "Try different answers" è sopra i risultati, non sotto;
 - il Core non controlla `catalog_version` (il contratto diceva il contrario); versione di esempio aggiornata a `50ace13fc9b2`;
 - nei test dell'AI aggiunti i casi nuovi: 422 per un genere che non esiste, `exact_count`, al massimo 20 film quando si allenta.
+
+### 37. Core: controllo della versione del catalogo, contratto aggiornato
+
+Come scritto nella relazione di design (ADR 2), il Core ora si accorge se lui e l'AI usano cataloghi diversi.
+
+- **`catalog.py`**: all'avvio, insieme a `catalog.csv`, legge la versione da `meta.json` (`catalog_version()`, `None` se il file manca o non si legge).
+- **`routers/recommend.py`**: alla prima risposta riuscita di `POST /recommend` il Core chiede `GET /health` e, se `catalog_version` è diversa dalla sua, scrive nella console, con l'etichetta `WARNING:` di uvicorn (gialla nel terminale): "Catalogo diverso tra Core (...) e AI (...): rigenera dataset/catalog e riavvia i servizi". Poi non lo rifà, a meno che una chiamata all'AI fallisca (l'AI potrebbe essere stata riavviata con un altro catalogo). Il controllo non blocca niente e l'utente non lo vede: se `/health` non risponde si riprova alla risposta successiva.
+- **Contratto**: §2 aggiornato con questo controllo; nel §1 corretta la nota su sincrono e asincrono (verso l'AI il Core usa `httpx.AsyncClient`, le locandine di TMDB una route `def` con client sincrono, come deciso nella voce 30).
+- Test in `test_movies.py` e `test_recommend.py`. 157 test verdi.
+
+**Da fare nell'AI**: niente di nuovo. `GET /health` deve restituire `catalog_version`, come già dice il contratto.
+
+## Appunti per aggiornare il documento di progetto
+
+### Backend for Frontend (sezioni 1.2 e 2.2 del documento)
+
+Il pattern è realizzato come descritto. Punti da riportare, con dove si trova nel codice:
+
+- **Il frontend parla solo con il Core.** Il browser non chiama mai l'AI: i consigli li chiede il Core lato server (`core/app/routers/recommend.py`, client asincrono `httpx.AsyncClient` con timeout 1 s di connessione e 2 s di lettura). Nel compose il Core raggiunge l'AI sulla rete interna (`AI_SERVICE_URL=http://ai:8001`).
+- **Orchestrazione verso l'AI e verso TMDB.** Le locandine passano da `/api/poster/{id}` (`core/app/routers/movies.py`): il token di TMDB resta sul server, con cache e Circuit Breaker (`posters.py`, `circuit_breaker.py`), e al browser arriva solo il redirect all'immagine (o al placeholder).
+- **Rendering, autenticazione e persistenza.** Pagine Jinja2, sessioni e login (`routers/auth.py`), watchlist in SQLite (`database.py`).
+- **Piccole API JSON per il JavaScript.** `/api/search` (suggerimenti di ricerca), `/api/poster/{id}` (locandine), POST della watchlist che rispondono in JSON quando arrivano da `fetch` (cuore e ✓ senza ricaricare; senza JavaScript funzionano come form classici).
+- **Da aggiungere, è il cuore del pattern: il Core adatta la risposta dell'AI alla UI.** L'AI restituisce solo `movie_id` e `score`; il Core:
+  - arricchisce ogni film con i dati del catalogo e la locandina;
+  - aggiunge lo stato della watchlist (cuore);
+  - trasforma lo score in "% match";
+  - divide i risultati del quiz in esatti e allentati con `exact_count`;
+  - scrive le pillole dei filtri allentati;
+  - decide quando mostrare il "Load more".
+
+  Il frontend riceve una pagina già pronta e non conosce il formato dell'AI: un backend su misura per una specifica interfaccia.
+- **Precisazione sul compose.** L'AI è esposta anche su `127.0.0.1:8001`, solo per provare `/health` e `/docs` a mano durante lo sviluppo (il sito non la usa e da fuori non è raggiungibile). In produzione quella porta si toglie e l'AI è raggiungibile solo dal Core.
+
+### Coerenza del catalogo (relazione di design, sfida 1.2 e ADR 2)
+
+- **Frase da correggere nella sfida "Coerenza del catalogo".** "lo stesso identificativo potrebbe indicare un altro film" è eccessivo: gli ID sono quelli di TMDB, quindi uno stesso ID indica sempre lo stesso film. Con versioni diverse del catalogo un film consigliato potrebbe mancare o avere dati diversi. Da riformulare così nella nuova versione.
+- **Il controllo della versione resta.** Come scritto nell'ADR 2, il Core legge `catalog_version` da `GET /health` e registra un avviso se non coincide con la propria: si fa alla prima risposta riuscita dell'AI e si ripete dopo una chiamata fallita (l'AI potrebbe essere stata riavviata con un altro catalogo).

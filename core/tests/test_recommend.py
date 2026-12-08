@@ -223,3 +223,68 @@ def test_quiz_relaxed_never_pages(client):
     assert mock_call.await_args.args[0]["limit"] == 100
     assert text.count('class="movie-card') == 20
     assert "data-load-more" not in text and "Load more" not in text
+
+
+# Controllo della versione del catalogo (ADR 2): l'AI risponde a /recommend con FAKE_AI e a /health con la versione data
+def _fake_ai(health_version=None, health_fails=False):
+    request = httpx.Request("GET", "http://ai")
+
+    async def post(*args, **kwargs):
+        return httpx.Response(200, json=FAKE_AI, request=request)
+
+    async def get(*args, **kwargs):
+        if health_fails:
+            raise httpx.ConnectError("health non raggiungibile")
+        return httpx.Response(200, json={"status": "ok", "catalog_version": health_version}, request=request)
+
+    return post, AsyncMock(side_effect=get)
+
+
+SIMILAR = {"movie": 550, "find": "true"}
+
+
+# Versione diversa: un avviso, e /health si chiede una volta sola anche con più consigli
+def test_catalog_version_mismatch_warns_once(client, monkeypatch, caplog):
+    from app.routers import recommend
+    monkeypatch.setattr(recommend, "_version_checked", False)
+    post, get = _fake_ai(health_version="altra-versione")
+    with patch("httpx.AsyncClient.post", new=post), patch("httpx.AsyncClient.get", new=get):
+        client.get("/similar", params=SIMILAR)
+        client.get("/similar", params=SIMILAR)
+    assert get.await_count == 1
+    warnings = [r for r in caplog.records if "Catalogo diverso" in r.getMessage()]
+    assert len(warnings) == 1 and "altra-versione" in warnings[0].getMessage()
+
+
+# Stessa versione: nessun avviso
+def test_catalog_version_match_no_warning(client, monkeypatch, caplog):
+    from app.catalog import catalog_version
+    from app.routers import recommend
+    monkeypatch.setattr(recommend, "_version_checked", False)
+    post, get = _fake_ai(health_version=catalog_version())
+    with patch("httpx.AsyncClient.post", new=post), patch("httpx.AsyncClient.get", new=get):
+        text = client.get("/similar", params=SIMILAR).text
+    assert get.await_count == 1 and recommend._version_checked
+    assert "Catalogo diverso" not in caplog.text
+    assert "73% match" in text
+
+
+# /health che non risponde: i consigli arrivano lo stesso e si riprova alla volta dopo;
+# dopo una chiamata fallita all'AI il controllo si rifà
+def test_catalog_version_retried(client, monkeypatch):
+    from app.routers import recommend
+    monkeypatch.setattr(recommend, "_version_checked", False)
+    post, get = _fake_ai(health_fails=True)
+    with patch("httpx.AsyncClient.post", new=post), patch("httpx.AsyncClient.get", new=get):
+        assert "73% match" in client.get("/similar", params=SIMILAR).text
+        client.get("/similar", params=SIMILAR)
+    assert get.await_count == 2 and not recommend._version_checked
+
+    monkeypatch.setattr(recommend, "_version_checked", True)
+
+    async def post_fails(*args, **kwargs):
+        raise httpx.ConnectError("AI spenta")
+
+    with patch("httpx.AsyncClient.post", new=post_fails):
+        client.get("/similar", params=SIMILAR)
+    assert not recommend._version_checked
