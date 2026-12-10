@@ -6,16 +6,16 @@ Elenco delle modifiche fatte dopo il pull dei vostri commit (fino a `ce3fb28`), 
 
 1. **File mancanti nel repository**: il README li cita, ma su git non ci sono, quindi il servizio non si avvia (`uvicorn app.main:app` fallisce). Probabilmente non sono mai stati aggiunti con `git add`:
    - `ai-service/app/main.py` (route `/health` e `/recommend`, avvio, errori 404/422), da scrivere con i nomi del contratto (§7, "Struttura del codice", voce 39);
-   - `ai-service/app/strategies/__init__.py` (il Registry delle strategie), anche questo con i nomi del §7;
+   - ~~`ai-service/app/strategies/__init__.py` (il Registry delle strategie)~~: creato con i nomi del §7 (voce 40);
    - `ai-service/tests/` e `ai-service/requirements-dev.txt` (i test chiesti dal contratto, §7);
    - `scripts/check_tones.py`.
-2. **Quiz con esatti e allentati** (voci 1 e 2): tenere da parte gli esatti prima di allentare, ordinare i due gruppi separatamente, aggiungere `exact_count` alla risposta; `limit` vale solo se non si allenta niente, altrimenti al massimo 20 film.
-3. **Toni** (voci 3 e 12): 12 in tutto. Aggiungere in `tones.py` le frasi di `dark`, `thought_provoking`, `inspiring`, `musical`, `coming_of_age` (sono nel §5 del contratto) e verificarle come dice il contratto ("Come verificarle"). Il Core manda solo queste 12 chiavi.
+2. **Quiz con esatti e allentati** (voci 1 e 2): tenere da parte gli esatti prima di allentare, ordinare i due gruppi separatamente, riempire `exact_count` (il campo c'è già, voce 41); `limit` vale solo se non si allenta niente, altrimenti al massimo 20 film.
+3. ~~**Toni** (voci 3 e 12)~~: i 5 toni mancanti sono in `tones.py` e verificati, con `thought_provoking` già rivisto (voce 42).
 4. **Catalogo** (voce 4): dopo il pull rigenerarlo completo, versione `50ace13fc9b2`.
 5. **Differenze dal contratto trovate nel codice attuale**:
-   - **404 per un film inesistente**: in `strategies/similar.py` `catalog.id_to_index[request.movie_id]` con un id sconosciuto dà un errore 500 (KeyError), a meno che non lo gestisca `main.py`;
+   - ~~**404 per un film inesistente**~~: `similar.py` ora alza `MovieNotFoundError`, a `main.py` resta da trasformarla in 404 (voce 41);
    - **422 per un genere che non esiste**: `schemas.py` non controlla i generi, e `quiz.py` scarta in silenzio quelli sconosciuti;
-   - `similar.py` importa `excluded_mask` ma poi ne riscrive la logica: si può usare quella;
+   - ~~`similar.py` riscrive la logica di `excluded_mask`~~: ora la usa (voce 41);
    - versioni: l'AI usa pandas 3.0.6, il Core 3.1.1. Conviene allinearle.
 6. **Docker** (voce 10): il servizio `ai` ora è nel `docker-compose.yml` della cartella principale; quello in `ai-service/` è stato tolto.
 
@@ -408,6 +408,43 @@ Prima in half-open passavano tutte le richieste: se TMDB era ancora giù, ognuna
 - `Recommendation` ha anche `exact_count`.
 
 **Da fare nell'AI**: scrivere `main.py` e `strategies/__init__.py` con questi nomi. Se qualcosa non torna, ditelo prima di cambiare i nomi, così aggiorniamo il diagramma.
+
+### 40. Contratto: `mode` controllato sulle chiavi del `REGISTRY` (10/12/2026)
+
+**Problema**: con `mode` come `Literal["similar", "quiz"]`, aggiungere una strategia voleva dire cambiare anche lo schema della richiesta. La relazione di design dice invece che basta scriverla e registrarla, senza toccare l'endpoint, il Core o l'interfaccia tra i servizi.
+
+**Cosa cambia** (§3 e §7):
+- `mode` è una `str` controllata da un `field_validator` in `schemas.py`, che accetta solo le chiavi del `REGISTRY`; un valore diverso dà 422, come prima;
+- aggiungere una strategia richiede solo la classe e la riga nel `REGISTRY`;
+- nei test del contratto c'è anche il 422 per un `mode` sconosciuto.
+
+**Già fatto** (per non farvi perdere tempo prima dell'esame):
+- creato `app/strategies/__init__.py` con `REGISTRY` e `build_strategies`, con i nomi del §7;
+- in `schemas.py` il `Literal` è sostituito dal validatore `_check_mode`, e `_check_mode_rules` applica le regole del quiz solo quando `mode` è `"quiz"`: prima ogni modalità diversa da `similar` veniva trattata come quiz, quindi una strategia nuova si sarebbe vista chiedere il `tone`.
+
+Provato con il catalogo vero: le due strategie si creano dal Registry, `similar` e `quiz` rispondono come prima, `mode` sconosciuto, `tone` mancante e `movie_id` mancante danno 422.
+
+**Da fare nell'AI**: in `main.py` usare `build_strategies` e `strategies[body.mode]` come dice il §7, più il test del 422 per un `mode` sconosciuto.
+
+### 41. AI Service: piccoli fix allineati al contratto (10/12/2026)
+
+- **`exact_count`**: aggiunto con default `None` in `Recommendation` (`strategies/base.py`) e in `RecommendResponse` (`schemas.py`), come nel §3 e nel diagramma consegnato. Lo deve ancora riempire `QuizStrategy` (voci 1 e 2); in `similar` resta `None`.
+- **Core**: con `exact_count` a `null` la pagina del quiz andava in errore (`min(None, ...)`); ora `null` vuol dire "tutti esatti", come quando il campo manca. Il contratto non cambia: in `quiz` l'AI deve comunque mandare un numero.
+- **404 per un film inesistente**: in `base.py` c'è `MovieNotFoundError`, che `similar.py` alza al posto del `KeyError` (prima un id sconosciuto dava 500).
+- **`similar.py` usa `excluded_mask`** di `base.py` invece di riscriverne la logica con un ciclo su tutti i film. Provato su 50 film a caso con 30 esclusi ciascuno: risultati identici a prima.
+
+**Da fare nell'AI**: in `main.py` trasformare `MovieNotFoundError` in 404, ad esempio con un `@app.exception_handler(MovieNotFoundError)` che risponde `JSONResponse(status_code=404, content={"detail": str(exc)})`; riempire `exact_count` in `quiz.py`.
+
+### 42. AI Service: i 12 toni del contratto (10/12/2026)
+
+**Problema**: `tones.py` aveva 7 toni, ma il Core ne propone 12 nel quiz. Con `dark`, `thought_provoking`, `inspiring`, `musical` e `coming_of_age` l'AI avrebbe risposto 422 e l'utente avrebbe visto "consigli non disponibili".
+
+**Cosa cambia**: in `TONE_PHRASES` ci sono le 5 frasi del §5 del contratto, copiate così come sono. Provate con `tone_report` e il modello vero, come chiede il contratto ("Come verificarle"):
+- nessuna coppia di toni supera 0.8 (la più vicina è `mind_bending` / `thought_provoking`, 0.444);
+- `dark`, `inspiring`, `musical` e `coming_of_age` danno film coerenti;
+- `thought_provoking` con la frase del contratto era debole (punteggi 0.35–0.45, film presi per parole singole come "lonely", es. *A Lonely Place to Die*). Provate 9 alternative, scelta quella con due frasi: una sull'essere umani ("A scientist creates a machine that thinks and feels...") e una sul mettere in dubbio il mondo in cui si vive ("An ordinary man discovers that his whole life is a lie..."), con keywords che compaiono in almeno 10 film. Primi film: *A.I.*, *The Man from Earth*, *Her*, *The Matrix*, *Gattaca*, *The Invention of Lying*; punteggi 0.42–0.55; con `emotional` la vicinanza scende da 0.567 a 0.387. Contratto (§5) aggiornato.
+
+**Da fare nell'AI**: niente; se nella taratura dei toni volete cambiare una frase, aggiornate anche il §5.
 
 ## Appunti per aggiornare il documento di progetto
 

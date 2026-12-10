@@ -175,6 +175,15 @@ def test_quiz_exact_and_widened_sections(client):
     assert text.index("50% match") < text.index("may already be in your watchlist")
 
 
+# exact_count null (in "similar" e finché il quiz dell'AI non lo riempie): tutti i film contano come esatti
+def test_quiz_exact_count_null(client):
+    answer = dict(FAKE_AI, exact_count=None)
+    with patch("app.routers.recommend._call_ai_service", new=AsyncMock(return_value=(answer, None))):
+        response = client.get("/feeling-lucky", params={"tone": "light"})
+    assert response.status_code == 200
+    assert "73% match" in response.text and "Expanding your search a bit" not in response.text
+
+
 # Scelto il film, la pagina chiede conferma senza chiamare l'AI; con find=true arrivano i consigli
 # e il film è bloccato: niente barra di ricerca, solo "Choose another movie"
 def test_similar_confirm_then_find(client):

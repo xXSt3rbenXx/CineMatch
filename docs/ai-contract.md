@@ -37,7 +37,7 @@ Un solo endpoint. Il campo `mode` sceglie la strategia (Strategy Registry).
 
 | Campo | Tipo | Obbligatorio | Note |
 |---|---|---|---|
-| `mode` | string | sempre | `"similar"` oppure `"quiz"` |
+| `mode` | string | sempre | `"similar"` oppure `"quiz"`, cioè una delle chiavi del `REGISTRY` (§7) |
 | `movie_id` | int | solo in `similar` | il film scelto dall'utente |
 | `genres` | list[string] | no (default `[]`) | da 0 a 2, nomi **esatti** del catalogo (vedi §6) |
 | `year_min` | int o null | no | compreso nell'intervallo; null = nessun limite |
@@ -104,6 +104,7 @@ L'AI non sa niente dell'interruttore né della watchlist: toglie semplicemente g
 - **404**: `movie_id` non presente nel catalogo.
 - **422**: input non valido, con il formato automatico di FastAPI. Casi:
   - campo obbligatorio mancante;
+  - `mode` che non è una chiave del `REGISTRY`;
   - tono sconosciuto;
   - genere che non esiste;
   - più di 2 generi;
@@ -199,12 +200,12 @@ Le keywords sono state verificate sul catalogo: ognuna compare in almeno 10 film
 - **mind_bending**: "Reality starts to fall apart as a man uncovers a mystery about time and memory. Keywords: time travel, dream, virtual reality, memory, parallel world, identity."
 - **scary**: "A family moves into a house haunted by a terrifying evil presence. Keywords: ghost, supernatural, demon, haunted house, demonic possession, curse, exorcism."
 - **dark**: "A man is drawn into a violent world of gangsters, corruption and revenge. Keywords: corruption, gangster, revenge, prison, violence, drug dealer, neo-noir."
-- **thought_provoking**: "A lonely man questions his identity, his faith and the meaning of his life. Keywords: philosophy, identity, loneliness, religion, faith, depression, midlife crisis."
+- **thought_provoking** (due frasi, si usa la media dei due vettori): "A scientist creates a machine that thinks and feels, and must decide what it means to be human. Keywords: artificial intelligence, philosophy, identity, clone, afterlife." e "An ordinary man discovers that his whole life is a lie and starts to question the world he lives in. Keywords: philosophy, faith, religion, loneliness, midlife crisis, dystopia."
 - **inspiring**: "An underdog fights against all odds to make his dream come true. Keywords: sport, underdog, based on true story, biography, competition, teacher."
 - **musical**: "A young singer chases her dream of performing on the big stage, one song and one dance at a time. Keywords: musical, music, singer, dancing, dance, concert."
 - **coming_of_age**: "A shy teenager survives high school, first crushes and a summer that changes everything. Keywords: coming of age, teenager, high school, school, summer."
 
-Gli ultimi cinque toni sono stati aggiunti dopo: le keywords sono verificate, ma le frasi vanno ancora provate (vedi **Come verificarle**). `thought_provoking` ha keywords meno frequenti degli altri: controllare in particolare che non sia troppo vicino a `emotional`.
+Gli ultimi cinque toni sono stati aggiunti dopo e provati il 10/12/2026 con `tone_report` (i primi 15 film di ogni tono e la similarità tra i toni). Nessuna coppia supera 0.8: la più vicina è `mind_bending` / `thought_provoking` con 0.444. `dark`, `inspiring`, `musical` e `coming_of_age` danno film coerenti (gangster e crimine; sport e storie di riscatto; danza e canto; scuola e adolescenza). `thought_provoking` con una frase sola ("A lonely man questions his identity...") era il più debole: punteggi bassi (0.35–0.45) e film presi per parole singole come "lonely" o "life" (es. *A Lonely Place to Die*). Ora ha due frasi, una sull'essere umani e una sul mettere in dubbio il mondo in cui si vive: i primi film sono tra gli altri *A.I.*, *The Man from Earth*, *Her*, *The Matrix*, *Gattaca* e *The Invention of Lying*, i punteggi salgono a 0.42–0.55 e il tono più vicino diventa `mind_bending` con 0.444 (con `emotional` scende da 0.567 a 0.387).
 
 ## 6. Dati del catalogo utili
 
@@ -251,11 +252,25 @@ I nomi qui sotto sono quelli del diagramma delle classi consegnato nel documento
 
 - **Context** in `app/main.py`: all'avvio carica il catalogo, calcola i punteggi dei toni con `compute_tone_scores(catalog, encode_tones(encoder))` e chiama `build_strategies` una volta sola, salvando il risultato in `strategies`. La route `recommend(body: RecommendRequest) -> RecommendResponse` (con `def`, non `async def`) prende la strategia con `strategies[body.mode]` e chiama il suo `recommend(body)`. Nessun `if` sul `mode`: la scelta la fa il dizionario.
 - **`Recommendation`** in `strategies/base.py` ha anche il campo `exact_count: int | None = None`. Lo riempie `QuizStrategy`; in `similar` resta `None`.
-- **Aggiungere una strategia**: una classe che estende `Strategy` e una riga nel `REGISTRY`, più il nuovo valore nel `Literal` di `mode` e in questo contratto. L'endpoint non cambia.
+- **Validazione di `mode`**: in `schemas.py` il campo è `mode: str`, non un `Literal`, con un `field_validator` che accetta solo le chiavi del `REGISTRY` e altrimenti alza `ValueError` (FastAPI lo trasforma in 422). Il `REGISTRY` va importato dentro il validatore, per evitare l'import circolare con le strategie:
+
+  ```python
+  @field_validator("mode")
+  @classmethod
+  def _check_mode(cls, value: str) -> str:
+      from app.strategies import REGISTRY
+      if value not in REGISTRY:
+          raise ValueError(f"Unknown mode '{value}'. Valid modes: {', '.join(REGISTRY)}")
+      return value
+  ```
+
+  Le regole dei campi in `_check_mode_rules` valgono solo per la loro modalità (`movie_id` per `similar`, `tone` e filtri per `quiz`): una modalità nuova non eredita quelle del quiz.
+
+- **Aggiungere una strategia**: una classe che estende `Strategy` e una riga nel `REGISTRY`, che associa la nuova modalità alla classe. `mode` la accetta da solo, e né l'endpoint né il Core cambiano; il Core la userà quando avrà una pagina per lei. Va aggiunta anche in questo contratto.
 
 ### Test dell'AI Service
 Come per il Core, i test si lanciano con `pytest` e devono passare prima di ogni push. Coprono almeno:
-- **il contratto**, con il `TestClient` di FastAPI: formato di `/health` e di `/recommend` (nomi e tipi dei campi, compreso `exact_count`), 404 per un film inesistente, 422 per un input non valido (tono sconosciuto, genere che non esiste, più di 2 generi, anni invertiti, `limit` fuori da 1–100);
+- **il contratto**, con il `TestClient` di FastAPI: formato di `/health` e di `/recommend` (nomi e tipi dei campi, compreso `exact_count`), 404 per un film inesistente, 422 per un input non valido (`mode` sconosciuto, tono sconosciuto, genere che non esiste, più di 2 generi, anni invertiti, `limit` fuori da 1–100);
 - **`similar`**: il film scelto e gli `exclude_ids` non compaiono mai, i risultati sono al massimo `limit`, la stessa richiesta dà sempre la stessa risposta;
 - **`quiz`**: i filtri (generi in OR, anni e durata compresi), l'ordine per tono e poi per voti e id, l'allentamento nell'ordine giusto (durata, anni, generi) con `relaxed_filters` e `applied` corretti, il risultato mai vuoto; gli esatti sempre prima degli allentati, con `exact_count` giusto; al massimo 20 film quando si allenta, fino a `limit` quando non si allenta.
 

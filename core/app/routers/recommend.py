@@ -167,8 +167,9 @@ async def feeling_lucky(
             # il Core lo garantisce comunque, anche se l'AI ne mandasse di più
             if relaxed_filters:
                 recommendations = recommendations[:PAGE_SIZE]
-            # Quanti dei primi film rispettano tutte le risposte; finché l'AI non lo manda, tutti
-            exact_count = min(data.get("exact_count", len(recommendations)), len(recommendations))
+            # Quanti dei primi film rispettano tutte le risposte; se l'AI non lo manda o manda null, tutti
+            exact = data.get("exact_count")
+            exact_count = len(recommendations) if exact is None else min(exact, len(recommendations))
 
     genre_options, decades = catalog_options()
     return templates.TemplateResponse(

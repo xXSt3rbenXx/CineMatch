@@ -42,6 +42,28 @@ TONE_PHRASES: dict[str, list[str]] = {
         "A family moves into a house haunted by a terrifying evil presence. "
         "Keywords: ghost, supernatural, demon, haunted house, demonic possession, curse, exorcism."
     ],
+    "dark": [
+        "A man is drawn into a violent world of gangsters, corruption and revenge. "
+        "Keywords: corruption, gangster, revenge, prison, violence, drug dealer, neo-noir."
+    ],
+    "thought_provoking": [
+        "A scientist creates a machine that thinks and feels, and must decide what it means to be human. "
+        "Keywords: artificial intelligence, philosophy, identity, clone, afterlife.",
+        "An ordinary man discovers that his whole life is a lie and starts to question the world he lives in. "
+        "Keywords: philosophy, faith, religion, loneliness, midlife crisis, dystopia.",
+    ],
+    "inspiring": [
+        "An underdog fights against all odds to make his dream come true. "
+        "Keywords: sport, underdog, based on true story, biography, competition, teacher."
+    ],
+    "musical": [
+        "A young singer chases her dream of performing on the big stage, one song and one dance at a time. "
+        "Keywords: musical, music, singer, dancing, dance, concert."
+    ],
+    "coming_of_age": [
+        "A shy teenager survives high school, first crushes and a summer that changes everything. "
+        "Keywords: coming of age, teenager, high school, school, summer."
+    ],
 }
 
 Encoder = Callable[[Sequence[str]], np.ndarray]

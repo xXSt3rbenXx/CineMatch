@@ -1,8 +1,6 @@
 """Contratto di POST /recommend (vedi docs/ai-contract.md)."""
 from __future__ import annotations
 
-from typing import Literal
-
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.tones import TONE_PHRASES
@@ -11,7 +9,7 @@ MAX_GENRES = 2
 
 
 class RecommendRequest(BaseModel):
-    mode: Literal["similar", "quiz"]
+    mode: str  # una delle chiavi del REGISTRY (app/strategies/__init__.py)
     movie_id: int | None = None
     genres: list[str] = Field(default_factory=list)
     year_min: int | None = None
@@ -20,6 +18,15 @@ class RecommendRequest(BaseModel):
     tone: str | None = None
     exclude_ids: list[int] = Field(default_factory=list)
     limit: int = Field(default=20, ge=1, le=100)
+
+    @field_validator("mode")
+    @classmethod
+    def _check_mode(cls, value: str) -> str:
+        # Import qui dentro: le strategie importano questo modulo, in cima sarebbe circolare
+        from app.strategies import REGISTRY
+        if value not in REGISTRY:
+            raise ValueError(f"Unknown mode '{value}'. Valid modes: {', '.join(REGISTRY)}")
+        return value
 
     @field_validator("genres")
     @classmethod
@@ -32,6 +39,8 @@ class RecommendRequest(BaseModel):
         if self.mode == "similar":
             if self.movie_id is None:
                 raise ValueError("movie_id is required when mode is 'similar'")
+            return self
+        if self.mode != "quiz":
             return self
         if self.tone is None:
             raise ValueError("tone is required when mode is 'quiz'")
@@ -59,4 +68,5 @@ class Applied(BaseModel):
 class RecommendResponse(BaseModel):
     results: list[ResultItem]
     relaxed_filters: list[str]
+    exact_count: int | None = None
     applied: Applied | None

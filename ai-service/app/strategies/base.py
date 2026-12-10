@@ -15,6 +15,14 @@ class Recommendation:
     results: list[tuple[int, float]]  # (movie_id, score), gia' in ordine
     relaxed_filters: list[str] = field(default_factory=list)
     applied: dict | None = None
+    exact_count: int | None = None  # solo in "quiz": quanti tra i primi risultati rispettano tutti i filtri
+
+
+# Alzata quando movie_id non e' nel catalogo; main.py la trasforma in 404 (contratto, §3)
+class MovieNotFoundError(Exception):
+    def __init__(self, movie_id: int):
+        super().__init__(f"Movie {movie_id} is not in the catalog")
+        self.movie_id = movie_id
 
 
 class Strategy(ABC):
