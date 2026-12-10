@@ -83,3 +83,29 @@ def test_half_open_failure_reopens():
     assert breaker.state == "open"
     clock.now = 60
     assert breaker.state == "half_open"
+    
+
+# In half-open passa una sola prova: le richieste successive vengono bloccate finché non c'è un esito
+def test_half_open_allows_one_probe():
+    breaker, clock = make_breaker()
+    for _ in range(3):
+        breaker.record_failure()
+    clock.now = 30
+    assert breaker.allow_request()
+    assert not breaker.allow_request()
+    assert not breaker.allow_request()
+    breaker.record_success()
+    assert breaker.allow_request()
+
+
+# Una prova rimasta senza esito non blocca il circuito per sempre: dopo un altro cooldown se ne fa un'altra
+def test_stuck_probe_is_retried():
+    breaker, clock = make_breaker()
+    for _ in range(3):
+        breaker.record_failure()
+    clock.now = 30
+    assert breaker.allow_request()
+    clock.now = 59
+    assert not breaker.allow_request()
+    clock.now = 60
+    assert breaker.allow_request()

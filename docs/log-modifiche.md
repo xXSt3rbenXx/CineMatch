@@ -389,6 +389,15 @@ Come scritto nella relazione di design (ADR 2), il Core ora si accorge se lui e 
 
 **Da fare nell'AI**: niente di nuovo. `GET /health` deve restituire `catalog_version`, come già dice il contratto.
 
+### 38. Core: nel Circuit Breaker passa una sola richiesta di prova
+
+Prima in half-open passavano tutte le richieste: se TMDB era ancora giù, ognuna aspettava il timeout (fino a 3 s) e a TMDB arrivava proprio la raffica di chiamate che il breaker deve evitare. Ora il comportamento è quello descritto nella relazione di design.
+
+- **`circuit_breaker.py`**: in half-open passa solo la prima richiesta, che fa da prova; le altre ricevono subito il placeholder finché la prova non ha un esito. Un successo chiude il circuito, un errore lo riapre per altri 30 s. Un `threading.Lock` rende il controllo sicuro con le richieste in parallelo (le route `def` girano nel threadpool). Se una prova restasse senza esito, dopo altri 30 s se ne concede un'altra, così il circuito non resta bloccato.
+- Closed e Open funzionano come prima e `posters.py` non cambia.
+- **Effetto visibile**: solo nel momento esatto del passaggio a half-open, e in pratica nella pagina delle statistiche (sulla home le locandine si chiedono una alla volta aprendo le schede). Delle locandine chieste insieme, alcune mostrano il placeholder anche se TMDB è già tornato; il placeholder non entra in cache, quindi ricaricando compaiono. Abbiamo scartato un nuovo tentativo automatico dal browser: tre file in più per un caso raro.
+- 2 test nuovi in `test_circuit_breaker.py`. 159 test verdi. Provato anche nel sito staccando e riattaccando la connessione.
+
 ## Appunti per aggiornare il documento di progetto
 
 ### Backend for Frontend (sezioni 1.2 e 2.2 del documento)
