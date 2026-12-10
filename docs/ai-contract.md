@@ -234,6 +234,25 @@ Gli ultimi cinque toni sono stati aggiunti dopo: le keywords sono verificate, ma
   - il messaggio sui filtri allentati;
   - il messaggio "AI non disponibile".
 
+### Struttura del codice: Strategy e Registry
+I nomi qui sotto sono quelli del diagramma delle classi consegnato nel documento sui design pattern: vanno usati così, altrimenti il diagramma non corrisponde più al codice.
+
+- **Registry** in `app/strategies/__init__.py`:
+
+  ```python
+  REGISTRY: dict[str, type[Strategy]] = {
+      "similar": SimilarMovieStrategy,
+      "quiz": QuizStrategy,
+  }
+
+  def build_strategies(catalog: Catalog, tone_scores: dict[str, np.ndarray]) -> dict[str, Strategy]:
+      return {mode: cls(catalog, tone_scores) for mode, cls in REGISTRY.items()}
+  ```
+
+- **Context** in `app/main.py`: all'avvio carica il catalogo, calcola i punteggi dei toni con `compute_tone_scores(catalog, encode_tones(encoder))` e chiama `build_strategies` una volta sola, salvando il risultato in `strategies`. La route `recommend(body: RecommendRequest) -> RecommendResponse` (con `def`, non `async def`) prende la strategia con `strategies[body.mode]` e chiama il suo `recommend(body)`. Nessun `if` sul `mode`: la scelta la fa il dizionario.
+- **`Recommendation`** in `strategies/base.py` ha anche il campo `exact_count: int | None = None`. Lo riempie `QuizStrategy`; in `similar` resta `None`.
+- **Aggiungere una strategia**: una classe che estende `Strategy` e una riga nel `REGISTRY`, più il nuovo valore nel `Literal` di `mode` e in questo contratto. L'endpoint non cambia.
+
 ### Test dell'AI Service
 Come per il Core, i test si lanciano con `pytest` e devono passare prima di ogni push. Coprono almeno:
 - **il contratto**, con il `TestClient` di FastAPI: formato di `/health` e di `/recommend` (nomi e tipi dei campi, compreso `exact_count`), 404 per un film inesistente, 422 per un input non valido (tono sconosciuto, genere che non esiste, più di 2 generi, anni invertiti, `limit` fuori da 1–100);

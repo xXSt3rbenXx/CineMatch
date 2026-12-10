@@ -5,8 +5,8 @@ Elenco delle modifiche fatte dopo il pull dei vostri commit (fino a `ce3fb28`), 
 ## In breve: cosa serve dall'AI Service
 
 1. **File mancanti nel repository**: il README li cita, ma su git non ci sono, quindi il servizio non si avvia (`uvicorn app.main:app` fallisce). Probabilmente non sono mai stati aggiunti con `git add`:
-   - `ai-service/app/main.py` (route `/health` e `/recommend`, avvio, errori 404/422);
-   - `ai-service/app/strategies/__init__.py` (il Registry delle strategie);
+   - `ai-service/app/main.py` (route `/health` e `/recommend`, avvio, errori 404/422), da scrivere con i nomi del contratto (§7, "Struttura del codice", voce 39);
+   - `ai-service/app/strategies/__init__.py` (il Registry delle strategie), anche questo con i nomi del §7;
    - `ai-service/tests/` e `ai-service/requirements-dev.txt` (i test chiesti dal contratto, §7);
    - `scripts/check_tones.py`.
 2. **Quiz con esatti e allentati** (voci 1 e 2): tenere da parte gli esatti prima di allentare, ordinare i due gruppi separatamente, aggiungere `exact_count` alla risposta; `limit` vale solo se non si allenta niente, altrimenti al massimo 20 film.
@@ -397,6 +397,17 @@ Prima in half-open passavano tutte le richieste: se TMDB era ancora giù, ognuna
 - Closed e Open funzionano come prima e `posters.py` non cambia.
 - **Effetto visibile**: solo nel momento esatto del passaggio a half-open, e in pratica nella pagina delle statistiche (sulla home le locandine si chiedono una alla volta aprendo le schede). Delle locandine chieste insieme, alcune mostrano il placeholder anche se TMDB è già tornato; il placeholder non entra in cache, quindi ricaricando compaiono. Abbiamo scartato un nuovo tentativo automatico dal browser: tre file in più per un caso raro.
 - 2 test nuovi in `test_circuit_breaker.py`. 159 test verdi. Provato anche nel sito staccando e riattaccando la connessione.
+
+### 39. Contratto: nomi del Registry e dell'endpoint (10/12/2026)
+
+**Problema**: il diagramma delle classi dello Strategy, che va nella consegna sui design pattern del 13/12, mostra il Registry e l'endpoint dell'AI, ma nel repository questi file non ci sono ancora. Senza nomi fissati, il codice rischia di non corrispondere al diagramma consegnato.
+
+**Cosa cambia** (§7, nuova parte "Struttura del codice: Strategy e Registry"):
+- `REGISTRY` e `build_strategies(catalog, tone_scores)` in `app/strategies/__init__.py`;
+- in `app/main.py` le strategie si creano una volta all'avvio, e la route `recommend` sceglie con `strategies[body.mode]`, senza `if` sul `mode`;
+- `Recommendation` ha anche `exact_count`.
+
+**Da fare nell'AI**: scrivere `main.py` e `strategies/__init__.py` con questi nomi. Se qualcosa non torna, ditelo prima di cambiare i nomi, così aggiorniamo il diagramma.
 
 ## Appunti per aggiornare il documento di progetto
 
