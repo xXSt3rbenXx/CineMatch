@@ -30,8 +30,8 @@ def _saved_ids(request: Request) -> set[int] | None:
     return set(get_watchlist_ids(user["id"])) if user else None
 
 
-# Film da non consigliare (exclude_ids): quelli della watchlist, a meno che l'utente non spunti
-# "Include movies in my watchlist". Senza login non c'è una watchlist da togliere
+# Film da non consigliare (exclude_ids): quelli della watchlist, finché l'interruttore "Hide movies
+# already in my watchlist" è acceso (include_watchlist assente). Senza login non c'è una watchlist da togliere
 def _exclude_ids(saved_ids: set[int] | None, include_watchlist: bool) -> list[int]:
     if saved_ids is None or include_watchlist:
         return []

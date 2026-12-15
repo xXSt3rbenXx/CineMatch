@@ -131,10 +131,11 @@ def years_text(year_min: int | None, year_max: int | None) -> str:
         return f"{year_min}s" if last_decade == year_min else f"{year_min}s – {last_decade}s"
     if year_min is None and year_max is None:
         return "Any era"
+    # Con un limite solo (es. dopo l'allentamento dell'AI) i decenni restano decenni: "From 1980s", "Up to 1970s"
     if year_max is None:
-        return f"From {year_min}"
+        return f"From {year_min}s" if year_min % 10 == 0 else f"From {year_min}"
     if year_min is None:
-        return f"Up to {year_max}"
+        return f"Up to {year_max - 9}s" if year_max % 10 == 9 else f"Up to {year_max}"
     return f"{year_min} – {year_max}"
 
 

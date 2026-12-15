@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
@@ -13,6 +14,17 @@ from app.routers import auth, home, movies, recommend, watchlist
 from app.catalog import load_catalog
 
 BASE_DIR = Path(__file__).resolve().parent
+
+# Le chiamate riuscite a /health (l'healthcheck di Docker, ogni 30 s) non vanno nel log di uvicorn:
+# coprirebbero le righe utili. Quelle fallite restano, e lo stato si vede con "docker compose ps"
+class HideHealthChecks(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        # uvicorn passa: client, metodo, percorso, versione HTTP, codice di risposta
+        args = record.args
+        return not (isinstance(args, tuple) and len(args) == 5 and args[2] == "/health" and args[4] == 200)
+
+
+logging.getLogger("uvicorn.access").addFilter(HideHealthChecks())
 
 
 @asynccontextmanager

@@ -125,12 +125,14 @@ option::checkmark {
   font-weight: 600;
   color: var(--bg);
   cursor: pointer;
-  transition: filter 0.2s;
+  transition: filter 0.2s, transform 0.2s, box-shadow 0.2s;
 }
 
 @media (hover: hover) {
   .button-primary:hover {
     filter: brightness(1.1);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35); /* la stessa ombra delle schede dei film */
   }
 }
 
