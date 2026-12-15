@@ -1,0 +1,122 @@
+# Log delle modifiche: completamento dell'AI Service
+
+Seguito di `docs/log-modifiche.md`, che resta com'è e riguarda la sessione precedente (fino al 10/12/2026). Qui c'è ogni modifica fatta dal 15/12/2026 in poi, in ordine.
+
+**Punto di partenza.** Il vostro commit `db6937a` ("Aggiunto main") è partito da `92aba97`, perché il nostro commit del 10/12 (voci 39-42 del vecchio log) non era ancora stato pushato. L'abbiamo riapplicato sopra il vostro con un rebase, e ora è su GitHub come `7894949`. L'unico conflitto era su `ai-service/app/strategies/__init__.py`, creato da tutti e due: abbiamo tenuto la nostra versione, che è uguale alla vostra salvo i commenti, il nome `mode` al posto di `name` (come nel §7 del contratto) e l'`__all__`, che non usava nessuno. Se avevate altre modifiche locali su quel file, fate attenzione al prossimo pull.
+
+## 15/12/2026
+
+### 1. Tolto `ai-service/README.md`
+
+**Problema**: il README dell'AI ripeteva in parte il contratto (struttura del codice, regole dei test, un pezzo di compose), e le copie erano già diverse dagli originali: ad esempio i valori dell'healthcheck non erano quelli del `docker-compose.yml`.
+
+**Cosa cambia**: il file è tolto. Alla fine, quando l'applicativo funziona, scriveremo un solo README, quello nella cartella principale, che è la pagina del repository su GitHub. Conterrà le istruzioni pratiche per installare, generare il catalogo, avviare e lanciare i test, e rimanderà al contratto per tutto il resto. I comandi utili del vecchio README (avvio in locale, test) li riprendiamo lì.
+
+### 2. Creato `ai-service/app/config.py`
+
+**Problema**: `main.py` importa `default_catalog_dir` da `app.config`, ma il file non era nel repository, quindi il servizio si fermava subito con un `ImportError`, sia in locale sia in Docker.
+
+**Cosa cambia**: `default_catalog_dir()` restituisce la cartella indicata da `CATALOG_DIR`, se la variabile c'è (in Docker vale `/data/catalog`, dove il compose monta il catalogo). Altrimenti restituisce `dataset/catalog` nella cartella principale del repository, la stessa che legge il Core. La variabile si legge a ogni chiamata, così i test possono cambiarla.
+
+Provato con `uvicorn app.main:app --port 8001` dal `.venv` dell'AI, senza variabili: il servizio trova il catalogo (`50ace13fc9b2`, 4743 film), carica il modello in circa 10 s, e `/health`, `similar` e `quiz` rispondono.
+
+### 3. `main.py` senza `if` sul mode, errori trasformati da gestori di eccezioni
+
+**Problema**: la route `recommend` controllava a mano il film (con `if body.mode == "similar"`) e i generi (nel ramo `else`) prima di chiamare la strategia. Funzionava, ma andava contro il §7 del contratto e il diagramma consegnato ("Nessun `if` sul `mode`: la scelta la fa il dizionario"): con una terza strategia, il ramo `else` le avrebbe applicato il controllo dei generi del quiz. In più `MovieNotFoundError`, che `similar.py` alza dal 10/12, non veniva mai usata, ed `exact_count` non arrivava nella risposta.
+
+**Cosa cambia**:
+- **`strategies/base.py`**: nuova `UnknownGenreError`, accanto a `MovieNotFoundError`. Si porta dietro la posizione e il nome di ogni genere sconosciuto.
+- **`strategies/quiz.py`**: all'inizio di `recommend` controlla i generi sul catalogo e alza `UnknownGenreError` (prima i generi sconosciuti venivano scartati in silenzio). Il controllo non può stare in `schemas.py`, perché i generi validi si conoscono solo dal catalogo.
+- **`main.py`**: due `@app.exception_handler`, con `MovieNotFoundError` che diventa 404 e `UnknownGenreError` che diventa 422. Il 422 lo costruisce `request_validation_exception_handler` di FastAPI, quindi ha lo stesso formato degli altri errori di validazione, con `loc` che indica il genere sbagliato (es. `["body", "genres", 1]`). La route ora è una riga, `strategies[body.mode].recommend(body)`, e passa anche `exact_count` nella risposta (che resta `null` finché `quiz.py` non lo calcola, voce successiva). `HTTPException` non serve più.
+
+Per chi chiama non cambia niente: stessi codici di prima. Il testo del 404 ora dice anche l'id (`"Movie 1 is not in the catalog"`), ma il Core non lo legge. In `similar` i generi continuano a essere ignorati, come dice il §3.
+
+Provato con il servizio vero e con il catalogo: `similar` e `quiz` danno 200, un film inesistente 404, un genere inesistente 422 (con la sua posizione, uno per ogni genere sbagliato), un `mode` sconosciuto 422.
+
+### 4. Quiz: esatti e allentati separati, al massimo 20 film, `exact_count` riempito
+
+**Problema**: `QuizStrategy` ordinava tutti i candidati insieme per tono, anche quando aveva allentato i filtri, quindi un film allentato poteva finire davanti a uno che rispetta tutte le risposte. In più con l'allentamento restituiva fino a `limit` film (il Core ne chiede 100) invece di 20 al massimo, ed `exact_count` restava `null`. Esempio con Western, 2005-2010, al massimo 100 minuti: 47 film, con i 6 esatti sparsi in mezzo (`aEaaaaaaaaaaaEaaa…`). Il Core tiene solo i primi 20, quindi l'utente ne avrebbe visti 2 su 6.
+
+**Cosa cambia** (`strategies/quiz.py`), come nel §4 del contratto:
+- gli **esatti** si calcolano prima di allentare e si tengono da parte;
+- se sono 20 o più non si allenta niente: si restituiscono i primi `limit`, con `exact_count` uguale al numero di risultati (risultati identici a prima);
+- altrimenti si allenta come prima; gli **allentati** sono i candidati finali meno gli esatti (`np.setdiff1d`). I due gruppi si ordinano separatamente e la risposta ha prima gli esatti, poi gli allentati, al massimo 20 in tutto (o `limit`, se è più piccolo), con `exact_count` uguale al numero di esatti;
+- il nuovo metodo `_ranked` ordina un gruppo per tono con `rank`, per non ripetere la stessa chiamata;
+- in `_candidates` il filtro che scartava i generi sconosciuti è tolto: ora danno 422 prima (voce 3).
+
+**Contratto** (§3 e §4): chiarito il caso di un `limit` sotto 20 con l'allentamento. Due frasi dicevano "al massimo `limit`" e altre due "con l'allentamento al massimo 20, `limit` non conta"; ora tutte dicono "al massimo 20, o `limit` se è più piccolo". Il Core chiede sempre 100, quindi per il sito non cambia niente.
+
+Provato con 500 richieste a caso sul catalogo vero (generi, anni, durata, tono, `limit` ed `exclude_ids` a caso), confrontando la versione vecchia e la nuova. Senza allentamento (267 casi) i risultati sono identici. Con l'allentamento (233 casi) non ci sono mai più di 20 film né più di `limit`, gli esatti vengono sempre prima, ogni gruppo è in ordine, e `exact_count` è sempre pari agli esatti disponibili, quindi nessun esatto va perso. La versione vecchia mescolava i due gruppi in 67 casi su 233. L'esempio Western ora dà 20 film, i 6 esatti in testa (`EEEEEEaaaaaaaaaaaaaa`).
+
+### 5. Core: anni scritti in decenni anche con un limite solo
+
+**Problema**: quando l'AI allenta gli anni, un limite può arrivare al bordo del catalogo e venire tolto (`null`). La pillola dei filtri allentati mostrava allora l'anno secco, ad esempio "Up to 1979", mentre il resto della pagina parla in decenni ("1950s – 1960s"). Lo stesso succedeva nel riepilogo delle risposte scegliendo nel form solo "From" o solo "To" ("From 1980").
+
+**Cosa cambia** (`core/app/quiz.py`, `years_text`): con un limite solo, se l'anno viene dal form (inizio decennio per "From", fine decennio per "To") si scrive il decennio, "From 1980s" e "Up to 1970s". Gli anni che non vengono dal form (ad esempio un URL scritto a mano con `year_min=1985`) restano numeri. Nell'AI non cambia niente: con i decenni del form l'allentamento di ±10 anni lascia i limiti allineati.
+
+Test aggiornato in `test_quiz.py` (due casi nuovi). 160 test del Core verdi.
+
+### 6. Core: pulsanti pieni più evidenti al passaggio del mouse
+
+**Problema**: i pulsanti pieni (`.button-primary`: "Log in", "Create account", "Get recommendations", "Find similar movies") al passaggio del mouse si schiarivano appena, mentre quelli con il bordo si riempiono. Sembravano non reagire.
+
+**Cosa cambia** (`core/app/static/css/forms.css`): restano pieni, perché sono l'azione principale della pagina. Al passaggio del mouse si alzano di 2px con la stessa ombra scura delle schede dei film (`0 6px 16px rgba(0, 0, 0, 0.35)`), oltre a schiarirsi come prima. Un alone arancio è stato provato e scartato: sullo sfondo scuro sembrava una macchia. Come gli altri effetti, vale solo con il mouse (`@media (hover: hover)`).
+
+### 7. Test dell'AI Service
+
+**Problema**: l'AI non aveva test. Il contratto (§7) li chiede, con un elenco minimo; abbiamo scelto di andare oltre e provare che tutto funzioni come deve, come nel Core.
+
+**Cosa cambia** (file nuovi in `ai-service/`):
+- **`requirements-dev.txt`**: `requirements.txt` più `pytest` e `httpx2` (serve al `TestClient`), con le stesse versioni del Core.
+- **`pytest.ini`**: `pythonpath = .`, come nel Core.
+- **`tests/helpers.py`**: il mini catalogo, 30 film inventati in una tabella leggibile, ognuno pensato per un caso (bordi di anni e durata, film senza durata, tre film con lo stesso embedding per gli spareggi, il primo e l'ultimo anno, il film più lungo, un film "opposto" con somiglianza negativa). Gli embedding hanno 4 dimensioni scelte a mano. Il codificatore finto dà a ogni frase dei toni un asse fisso, quindi gli ordinamenti sono prevedibili e il modello vero non si carica mai.
+- **`tests/conftest.py`**: le fixture `catalog_dir`, `catalog`, `tone_scores` e `client`, che avvia il servizio vero (`create_app`, con lifespan) sul mini catalogo.
+- **I test**, 104 in tutto:
+  - `test_api.py`: formato di `/health` e `/recommend`, 404, tutti i 422 del §3 (anche il genere sconosciuto con la sua posizione), i bordi validi, i campi ignorati, l'avvio con `CATALOG_DIR` e con il modello letto da `meta.json`, l'errore chiaro senza catalogo;
+  - `test_similar.py`: film scelto ed `exclude_ids` mai presenti, `limit`, ordine per somiglianza, spareggi, score arrotondati e mai negativi, determinismo;
+  - `test_quiz.py`: filtri (generi in OR, anni e durata compresi agli estremi, film senza durata), ordine per tono con spareggi, allentamento passo per passo (durata di 30 in 30 fino a toglierla, anni fermi al bordo del catalogo mentre l'altro limite continua, generi), ordine durata, anni, generi, risultato mai vuoto, esatti prima degli allentati con `exact_count`, tetto di 20 (o `limit`), `exclude_ids` tolti prima di contare;
+  - `test_registry.py`: il Registry del §7, e una strategia finta aggiunta solo al `REGISTRY` che funziona senza toccare l'endpoint;
+  - `test_base.py`, `test_tones.py`, `test_catalog.py`, `test_config.py`: `rank`, `excluded_mask`, le eccezioni, i 12 toni del contratto, la media delle due frasi, gli score dei toni, `tone_report`, i controlli sul catalogo (file mancanti, colonne, duplicati, embedding non allineati o non normalizzati) e la cartella del catalogo.
+
+**Controprova**: gli stessi test lanciati sul codice com'era stamattina (con `config.py` aggiunto) falliscono in 24 casi, proprio sui difetti corretti nelle voci 3 e 4. Sul codice di adesso passano tutti.
+
+**Come si lanciano** (da `ai-service/`, con il `.venv` dell'AI attivo): una volta `pip install -r requirements-dev.txt`, poi `python -m pytest`.
+
+### 8. Test: ignorato l'avviso di `opentelemetry` dentro fastapi
+
+**Problema**: ricreando i venv, pip ha installato `opentelemetry-api` 1.46.1, una libreria che fastapi si porta dietro e che noi non fissiamo (fastapi chiede solo "1.44 o più recente"). Da quella versione, il modulo `opentelemetry._logs` che fastapi importa (sia 0.162.4 nel Core sia 0.165.0 nell'AI) è segnato come deprecato, e pytest mostrava un `DeprecationWarning` a ogni esecuzione. Non dipende dal nostro codice e non cambia niente nel funzionamento.
+
+**Cosa cambia**: in `core/pytest.ini` e `ai-service/pytest.ini` una riga `filterwarnings` ignora solo quel messaggio; gli altri avvisi continuano a comparire. Da togliere quando si aggiorna fastapi a una versione che non lo dà più.
+
+160 test del Core e 104 dell'AI verdi, senza avvisi.
+
+**Nota per chi ha i venv**: se il prompt mostra `(.venv)`, non si capisce quale dei due è attivo. Prima di un `pip install` conviene controllare con `(Get-Command python).Source`: deve finire con `core\.venv\...` o `ai-service\.venv\...`. Oggi i pacchetti dell'AI (torch compreso) erano finiti per errore nel venv del Core, che abbiamo ricreato da zero.
+
+### 9. `scripts/check_tones.py` e un commento del Core
+
+**`scripts/check_tones.py`** (file nuovo): verifica delle frasi dei toni con il modello vero, come chiede il §5 del contratto ("Come verificarle"). Per ogni tono stampa i primi film del catalogo (15, o quanti se ne chiedono con `--top`), poi le coppie di toni più vicine, e segnala quelle sopra 0.8. In quel caso esce con codice 1. Con `--tone` mostra un tono solo. Usa `tone_report` di `app/tones.py`, già coperta dai test, quindi lo script si limita a stampare. Si lancia dalla cartella principale con il Python dell'AI: `ai-service\.venv\Scripts\python scripts\check_tones.py`. Gli import hanno un commento `pyright: ignore`, perché Pylance non vede il `sys.path` che lo script aggiunge e li segnalerebbe come mancanti.
+
+Provato sul catalogo `50ace13fc9b2`: i risultati coincidono con quelli del 10/12 (voce 42 del vecchio log). La coppia più vicina è `mind_bending` / `thought_provoking` con 0.444, e nessuna supera 0.8.
+
+**Core, `routers/recommend.py`**: il commento sopra `_exclude_ids` citava ancora la vecchia casella "Include movies in my watchlist". Ora parla dell'interruttore "Hide movies already in my watchlist", acceso di default (`include_watchlist` assente). Il codice non cambia.
+
+### 10. Prova in Docker: Core e AI funzionano insieme
+
+Non è una modifica al codice, ma la prima volta che l'AI Service gira in Docker. Con `docker compose up --build` dalla cartella principale (prima build circa 15 minuti, quasi tutti per scaricare PyTorch e il modello; le successive usano la cache):
+- l'AI carica il catalogo `50ace13fc9b2` e il modello in circa 4 s, senza rete (`HF_HUB_OFFLINE=1`), con l'utente `app` e Python 3.12 dell'immagine;
+- tutti e due i container risultano `healthy` in `docker compose ps`;
+- il Core raggiunge l'AI con `http://ai:8001` sulla rete interna del compose: "What do you like?" con Interstellar dà i 100 consigli del "Load more", e "Feeling lucky" con risposte strette dà 20 film nelle due sezioni, esatti e allentati.
+
+### 11. Log senza le chiamate riuscite a `/health`
+
+**Problema**: in Docker l'healthcheck chiama `/health` di ogni servizio ogni 30 secondi, e uvicorn scriveva una riga per ogni chiamata. Le righe utili (richieste vere, errori, avvio) sparivano in mezzo a centinaia di `GET /health 200 OK`.
+
+**Cosa cambia** (`core/app/main.py` e `ai-service/app/main.py`, stesso codice): un filtro `HideHealthChecks` sul logger `uvicorn.access` scarta solo le righe di `/health` con risposta 200. Un `/health` che fallisce resta nel log, così l'anomalia si vede, e tutte le altre richieste compaiono come prima. Lo stato dei servizi si controlla con `docker compose ps`, che scrive `(healthy)` o `(unhealthy)` in base proprio a quelle chiamate; per il dettaglio degli ultimi controlli c'è `docker inspect`.
+
+5 test nuovi per servizio (`tests/test_health_log.py`): healthcheck riuscito nascosto, fallito tenuto, altre richieste tenute, righe diverse tenute, filtro attivo sul logger di uvicorn. Core 165 test, AI 109. Provato anche in Docker: nessuna riga `GET /health` e tutti e due i servizi `healthy`.
+
+### 12. Tolto l'healthcheck dal Dockerfile dell'AI
+
+**Problema**: l'healthcheck era scritto due volte, nel `Dockerfile` dell'AI (ogni 15 s) e nel `docker-compose.yml` (ogni 30 s). Valeva quello del compose, ma due definizioni diverse confondono.
+
+**Cosa cambia**: in `ai-service/Dockerfile` l'istruzione `HEALTHCHECK` è tolta; resta solo quella del `docker-compose.yml`, come per il Core.

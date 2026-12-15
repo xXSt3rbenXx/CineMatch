@@ -45,7 +45,7 @@ Un solo endpoint. Il campo `mode` sceglie la strategia (Strategy Registry).
 | `max_runtime` | int o null | no | minuti, compreso; null = nessun limite |
 | `tone` | string | solo in `quiz` | una delle chiavi del §5 |
 | `exclude_ids` | list[int] | no (default `[]`) | film da non restituire: la watchlist dell'utente, se l'interruttore "Hide movies already in my watchlist" è acceso (vedi sotto) |
-| `limit` | int | no (default `20`) | da 1 a 100; il Core chiede 100 per il "Load more". In `quiz` vale solo se non si allenta niente, altrimenti la risposta ha al massimo 20 film (vedi §4) |
+| `limit` | int | no (default `20`) | da 1 a 100; il Core chiede 100 per il "Load more". In `quiz`, se si allenta qualche filtro, la risposta ha al massimo 20 film, o `limit` se è più piccolo (vedi §4) |
 
 In `similar` i campi del quiz vengono ignorati.
 
@@ -91,7 +91,7 @@ L'AI non sa niente dell'interruttore né della watchlist: toglie semplicemente g
 }
 ```
 
-- `results`: al massimo `limit` film, già in ordine (§4). In `quiz`, se si è allentato qualche filtro, al massimo 20.
+- `results`: al massimo `limit` film, già in ordine (§4). In `quiz`, se si è allentato qualche filtro, al massimo 20 (o `limit`, se è più piccolo).
 - `score`: cosine similarity, arrotondata a 3 decimali e portata a 0 se negativa. Il Core decide come mostrarla (es. "73% match").
   - In `similar` è la somiglianza col film scelto.
   - In `quiz` è la somiglianza con il tono.
@@ -134,7 +134,7 @@ L'AI non sa niente dell'interruttore né della watchlist: toglie semplicemente g
 1. Si applicano al catalogo i filtri e `exclude_ids`: restano i film **esatti**, quelli che rispettano tutte le risposte dell'utente.
 2. Se gli esatti sono 20 o più, non si allenta niente: si ordinano (vedi **Ordine**) e si restituiscono i primi `limit`.
 3. Se sono meno di 20, si mettono da parte e si allenta un filtro alla volta (vedi **Allentamento**), rifiltrando ogni volta, finché i candidati, esatti compresi, non arrivano a 20 o non resta niente da allentare. I film in più trovati così sono gli **allentati**.
-4. Esatti e allentati si ordinano **separatamente** (vedi **Ordine**). La risposta contiene prima tutti gli esatti, poi gli allentati, fino a 20 in tutto. I due gruppi non si mescolano mai: un film allentato non passa davanti a un film esatto, anche se ha uno score più alto.
+4. Esatti e allentati si ordinano **separatamente** (vedi **Ordine**). La risposta contiene prima tutti gli esatti, poi gli allentati, fino a 20 in tutto (o fino a `limit`, se è più piccolo). I due gruppi non si mescolano mai: un film allentato non passa davanti a un film esatto, anche se ha uno score più alto.
 
 **Tono**:
 - Non è un filtro: ordina i candidati.
@@ -156,7 +156,7 @@ L'ordinamento usa lo `score` completo. L'arrotondamento a 3 decimali si fa solo 
   3. **Generi**: si tolgono tutti insieme. L'ordine resta lo stesso: solo per tono.
 
 - Il risultato non è mai vuoto: senza filtri resta tutto il catalogo ordinato per tono.
-- Il "Load more" ha senso solo finché i film rispettano tutte le risposte dell'utente. Per questo in `quiz` `limit` vale solo nel passo 2, quando non si allenta niente. Se si allenta (passi 3 e 4) la risposta ha al massimo 20 film: dopo i primi 20 si scenderebbe solo verso film sempre più lontani dalle risposte.
+- Il "Load more" ha senso solo finché i film rispettano tutte le risposte dell'utente. Per questo in `quiz` un `limit` sopra 20 vale solo nel passo 2, quando non si allenta niente. Se si allenta (passi 3 e 4) la risposta ha al massimo 20 film, o `limit` se è più piccolo: dopo i primi 20 si scenderebbe solo verso film sempre più lontani dalle risposte.
 
 ## 5. Toni
 
