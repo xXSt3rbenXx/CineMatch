@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from app.schemas import RecommendRequest
-from app.strategies.base import Recommendation, Strategy, excluded_mask, rank
+from app.strategies.base import Recommendation, Strategy, UnknownGenreError, excluded_mask, rank
 
 MIN_CANDIDATES = 20  # soglia fissa: non dipende da `limit`
 RUNTIME_STEP = 30    # minuti
@@ -32,6 +32,10 @@ class Filters:
 class QuizStrategy(Strategy):
     def recommend(self, request: RecommendRequest) -> Recommendation:
         catalog = self.catalog
+        # I generi validi si conoscono solo dal catalogo, quindi il controllo sta qui e non in schemas.py
+        unknown = [(i, genre) for i, genre in enumerate(request.genres) if genre not in catalog.genre_masks]
+        if unknown:
+            raise UnknownGenreError(unknown)
         available = ~excluded_mask(catalog, request.exclude_ids)
         filters = Filters(
             genres=list(request.genres or []),
@@ -40,9 +44,14 @@ class QuizStrategy(Strategy):
             max_runtime=request.max_runtime,
         )
 
-        relaxed: list[str] = []
-        candidates = self._candidates(filters, available)
+        # Esatti: i film che rispettano tutte le risposte, messi da parte prima di allentare (contratto, §4)
+        exact = self._candidates(filters, available)
+        if exact.size >= MIN_CANDIDATES:
+            results = self._ranked(request.tone, exact, request.limit)
+            return Recommendation(results=results, applied=filters.as_dict(), exact_count=len(results))
 
+        relaxed: list[str] = []
+        candidates = exact
         while candidates.size < MIN_CANDIDATES:
             step = self._relax_one_step(filters)
             if step is None:
@@ -51,12 +60,22 @@ class QuizStrategy(Strategy):
                 relaxed.append(step)
             candidates = self._candidates(filters, available)
 
-        scores = self._tone_scores_for(request.tone, candidates)
+        # Allentati: i film in più trovati allargando i filtri. I due gruppi si ordinano separatamente,
+        # così un allentato non passa mai davanti a un esatto; in tutto al massimo 20 film (e mai più di limit)
+        loosened = np.setdiff1d(candidates, exact)
+        size = min(request.limit, MIN_CANDIDATES)
+        exact_results = self._ranked(request.tone, exact, size)
+        loosened_results = self._ranked(request.tone, loosened, size - len(exact_results))
         return Recommendation(
-            results=rank(catalog, candidates, scores, request.limit),
+            results=exact_results + loosened_results,
             relaxed_filters=relaxed,
             applied=filters.as_dict(),
+            exact_count=len(exact_results),
         )
+
+    # Ordina un gruppo di film per tono (a parità, voti e id: vedi rank) e tiene i primi `limit`
+    def _ranked(self, tone: str | None, indices: np.ndarray, limit: int) -> list[tuple[int, float]]:
+        return rank(self.catalog, indices, self._tone_scores_for(tone, indices), limit)
 
     def _tone_scores_for(self, tone: str | None, candidates: np.ndarray) -> np.ndarray:
         if candidates.size == 0:
@@ -71,10 +90,9 @@ class QuizStrategy(Strategy):
         catalog = self.catalog
         mask = available.copy()
 
-        valid_genres = [g for g in f.genres if g in catalog.genre_masks]
-        if valid_genres:
+        if f.genres:
             any_genre = np.zeros(len(catalog), dtype=bool)
-            for genre in valid_genres:
+            for genre in f.genres:
                 any_genre |= catalog.genre_masks[genre]
             mask &= any_genre
 

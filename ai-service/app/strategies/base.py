@@ -25,6 +25,13 @@ class MovieNotFoundError(Exception):
         self.movie_id = movie_id
 
 
+# Alzata da QuizStrategy quando un genere non è nel catalogo; main.py la trasforma in 422 (contratto, §3)
+class UnknownGenreError(Exception):
+    def __init__(self, unknown: list[tuple[int, str]]):
+        super().__init__(", ".join(f"Unknown genre '{genre}'" for _, genre in unknown))
+        self.unknown = unknown  # (posizione nella lista genres, nome) di ogni genere sconosciuto
+
+
 class Strategy(ABC):
     """Una strategia riceve la richiesta e restituisce una lista ordinata di ID con il punteggio."""
 
