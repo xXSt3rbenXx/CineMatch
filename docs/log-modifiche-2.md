@@ -120,3 +120,9 @@ Non è una modifica al codice, ma la prima volta che l'AI Service gira in Docker
 **Problema**: l'healthcheck era scritto due volte, nel `Dockerfile` dell'AI (ogni 15 s) e nel `docker-compose.yml` (ogni 30 s). Valeva quello del compose, ma due definizioni diverse confondono.
 
 **Cosa cambia**: in `ai-service/Dockerfile` l'istruzione `HEALTHCHECK` è tolta; resta solo quella del `docker-compose.yml`, come per il Core.
+
+### 13. Commit e piccole aggiunte al contratto
+
+Le voci 1-12 sono su GitHub in tre commit: `3aab822` per l'AI Service (con `scripts/check_tones.py`), `cb643fb` per il Core, `626ae68` per il contratto e questo log.
+
+Dopo, nel contratto, due aggiunte di solo testo. Nel §5, "Come verificarle", c'è ora un paragrafo che rimanda a `scripts/check_tones.py` (voce 9), con il comando per lanciarlo. Nel §7, "Test dell'AI Service", è spiegato che pytest e `httpx2` stanno in `requirements-dev.txt` (voce 7) e come si lanciano i test.

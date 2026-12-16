@@ -189,6 +189,8 @@ L'embedding di un film non contiene solo la sinossi: contiene titolo, `Genres: �
 - Per ogni tono, stampare i primi 15 film del catalogo e controllare a occhio che siano giusti.
 - Controllare la similarità tra i vettori dei toni: se due toni superano circa 0.8, sono troppo vicini e una delle frasi va riscritta.
 
+I due controlli li fa `scripts/check_tones.py`, che usa il modello vero e il catalogo. Si lancia dalla cartella principale con il Python dell'AI, `ai-service\.venv\Scripts\python scripts\check_tones.py`. Le opzioni `--top` e `--tone` scelgono quanti film mostrare e quale tono. Se due toni sono troppo vicini, lo script esce con codice 1.
+
 ### Proposta iniziale da provare
 Le keywords sono state verificate sul catalogo: ognuna compare in almeno 10 film.
 
@@ -269,7 +271,7 @@ I nomi qui sotto sono quelli del diagramma delle classi consegnato nel documento
 - **Aggiungere una strategia**: una classe che estende `Strategy` e una riga nel `REGISTRY`, che associa la nuova modalità alla classe. `mode` la accetta da solo, e né l'endpoint né il Core cambiano; il Core la userà quando avrà una pagina per lei. Va aggiunta anche in questo contratto.
 
 ### Test dell'AI Service
-Come per il Core, i test si lanciano con `pytest` e devono passare prima di ogni push. Coprono almeno:
+Come per il Core, i test si lanciano con `pytest` e devono passare prima di ogni push. pytest e `httpx2` (che serve al `TestClient`) non sono in `requirements.txt`, perché all'immagine Docker non servono: stanno in `requirements-dev.txt`, da installare una volta nel `.venv` dell'AI con `pip install -r requirements-dev.txt`. Poi, dalla cartella `ai-service`, basta `python -m pytest`. Coprono almeno:
 - **il contratto**, con il `TestClient` di FastAPI: formato di `/health` e di `/recommend` (nomi e tipi dei campi, compreso `exact_count`), 404 per un film inesistente, 422 per un input non valido (`mode` sconosciuto, tono sconosciuto, genere che non esiste, più di 2 generi, anni invertiti, `limit` fuori da 1–100);
 - **`similar`**: il film scelto e gli `exclude_ids` non compaiono mai, i risultati sono al massimo `limit`, la stessa richiesta dà sempre la stessa risposta;
 - **`quiz`**: i filtri (generi in OR, anni e durata compresi), l'ordine per tono e poi per voti e id, l'allentamento nell'ordine giusto (durata, anni, generi) con `relaxed_filters` e `applied` corretti, il risultato mai vuoto; gli esatti sempre prima degli allentati, con `exact_count` giusto; al massimo 20 film quando si allenta, fino a `limit` quando non si allenta.
