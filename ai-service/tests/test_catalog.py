@@ -19,6 +19,9 @@ def test_catalog_is_loaded(catalog):
     assert catalog.id_to_index[101] == 0 and catalog.id_to_index[130] == 29
     assert catalog.embeddings.dtype == np.float32
     assert catalog.embeddings.shape == (len(FILMS), 4)
+    assert catalog.vote_counts[catalog.id_to_index[118]] == 80
+    assert catalog.vote_averages[catalog.id_to_index[118]] == 7.5
+    assert catalog.vote_averages.dtype == np.float64
 
 
 # Generi validi, primo e ultimo anno e durata massima si calcolano dal catalogo (§6)
@@ -36,10 +39,17 @@ def test_genre_masks(catalog):
 
 # Un film senza anno ha anno 0 e non conta per il primo anno del catalogo
 def test_missing_year_is_ignored_for_the_limits(tmp_path):
-    films = FILMS[:3] + [(999, "No Year", None, 90, "Drama", 10, (1, 0, 0, 0))]
+    films = FILMS[:3] + [(999, "No Year", None, 90, "Drama", 10, 6.0, (1, 0, 0, 0))]
     catalog = Catalog.load(write_catalog(tmp_path, films))
     assert catalog.years[catalog.id_to_index[999]] == 0
     assert catalog.min_year == 2010
+
+
+# Un film senza voto ha voto 0, come i film che su TMDB non hanno ancora voti
+def test_missing_vote_average_is_zero(tmp_path):
+    films = FILMS[:3] + [(999, "No Vote", 2000, 90, "Drama", 0, None, (1, 0, 0, 0))]
+    catalog = Catalog.load(write_catalog(tmp_path, films))
+    assert catalog.vote_averages[catalog.id_to_index[999]] == 0
 
 
 # Embedding non normalizzati: si normalizzano all'avvio, con un avviso nel log
@@ -59,11 +69,13 @@ def test_missing_file(tmp_path, name):
         Catalog.load(tmp_path)
 
 
-def test_missing_column(tmp_path):
+# Il voto medio serve all'ordinamento di similar: senza la colonna il servizio non parte
+@pytest.mark.parametrize("column", ["vote_count", "vote_average"])
+def test_missing_column(tmp_path, column):
     write_catalog(tmp_path)
     df = pd.read_csv(tmp_path / "catalog.csv")
-    df.drop(columns=["vote_count"]).to_csv(tmp_path / "catalog.csv", index=False)
-    with pytest.raises(ValueError, match="vote_count"):
+    df.drop(columns=[column]).to_csv(tmp_path / "catalog.csv", index=False)
+    with pytest.raises(ValueError, match=column):
         Catalog.load(tmp_path)
 
 

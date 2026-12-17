@@ -11,7 +11,7 @@ import pandas as pd
 
 logger = logging.getLogger("ai-service")
 
-REQUIRED_COLUMNS = ("id", "title", "year", "runtime", "genres", "vote_count")
+REQUIRED_COLUMNS = ("id", "title", "year", "runtime", "genres", "vote_count", "vote_average")
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,7 @@ class Catalog:
     years: np.ndarray          # int64
     runtimes: np.ndarray       # float64, 0 = durata mancante
     vote_counts: np.ndarray    # int64
+    vote_averages: np.ndarray  # float64, voto medio di TMDB (0-10), 0 = voto mancante
     genre_strings: list[str]   # generi del film, separati da "|" (come nel CSV)
     genres: list[str]          # generi validi, calcolati dal catalogo
     genre_masks: dict[str, np.ndarray]
@@ -72,6 +73,7 @@ class Catalog:
         years = pd.to_numeric(df["year"], errors="coerce").fillna(0).to_numpy(dtype=np.int64)
         runtimes = pd.to_numeric(df["runtime"], errors="coerce").fillna(0).to_numpy(dtype=np.float64)
         votes = pd.to_numeric(df["vote_count"], errors="coerce").fillna(0).to_numpy(dtype=np.int64)
+        averages = pd.to_numeric(df["vote_average"], errors="coerce").fillna(0).to_numpy(dtype=np.float64)
         genre_strings = df["genres"].fillna("").astype(str).tolist()
         genre_lists = [[g for g in s.split("|") if g] for s in genre_strings]
         valid_genres = sorted({g for lst in genre_lists for g in lst})
@@ -86,6 +88,7 @@ class Catalog:
             years=years,
             runtimes=runtimes,
             vote_counts=votes,
+            vote_averages=averages,
             genre_strings=genre_strings,
             genres=valid_genres,
             genre_masks=masks,

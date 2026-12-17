@@ -126,3 +126,66 @@ Non è una modifica al codice, ma la prima volta che l'AI Service gira in Docker
 Le voci 1-12 sono su GitHub in tre commit: `3aab822` per l'AI Service (con `scripts/check_tones.py`), `cb643fb` per il Core, `626ae68` per il contratto e questo log.
 
 Dopo, nel contratto, due aggiunte di solo testo. Nel §5, "Come verificarle", c'è ora un paragrafo che rimanda a `scripts/check_tones.py` (voce 9), con il comando per lanciarlo. Nel §7, "Test dell'AI Service", è spiegato che pytest e `httpx2` stanno in `requirements-dev.txt` (voce 7) e come si lanciano i test.
+
+## 17/12/2026
+
+### 14. `similar` ordina anche per generi e voto
+
+> **Per Pansini e Rossi**: questa modifica cambia il cuore della vostra `SimilarMovieStrategy`. Leggete il §4 del contratto ("`similar`") e questa voce: all'esame dovete saper spiegare la formula e perché è fatta così (riassunto in fondo alla voce). Non dovete fare niente nel codice e il catalogo non va rigenerato.
+
+**Problema**: con la sola cosine similarity i consigli mescolavano l'argomento con il registro del film e si facevano ingannare dalle parole del titolo, che sta nel testo degli embedding. Interstellar dava cartoni a tema spazio (*Escape from Planet Earth* al 3° posto), Toy Story dava horror con giocattoli (*Child's Play 2*, *Funny Games*), Monster House dava *Nightmare on Elm Street*, Water dava *Lady in the Water*, *Dark Water* e *Open Water*, The Running Man dava *Runner Runner* al primo posto, The Imitation Game dava *Spy Kids 3-D: Game Over*.
+
+**Prove**: per scegliere abbiamo scritto `scripts/check_similar.py`, che misura i primi 20 consigli di **tutti** i 4743 film e stampa un campione di 45 film da leggere a mano (i casi sopra più, per ogni genere, il film più votato e uno con i voti nella media del genere). Abbiamo provato o discusso e poi scartato:
+- **togliere il titolo dagli embedding**: corregge le trappole del titolo, ma rovina altri film (Forrest Gump → *Rambo*, Monster House → *Freddy*) e obbliga a rigenerare il catalogo;
+- **ordinare con il voto ma mostrare la percentuale senza voto**: le percentuali comparivano fuori ordine in tutti i film;
+- **usare il voto solo per gli spareggi sulla percentuale arrotondata**: il voto non servirebbe quasi mai;
+- **due ordinamenti a scelta dell'utente** (per somiglianza pura o con i generi): l'obiettivo è una sola lista, quella dei film più simili; con due l'utente dovrebbe chiedersi quale sia quella giusta e la percentuale avrebbe due significati;
+- **riordino nel Core**: il Core mostrerebbe percentuali calcolate da sé, mentre calcolare i consigli è compito dell'AI;
+- **riordinare tutto il catalogo invece dei 100 più simili**: entrano film con gli stessi generi ma lontani per argomento (Toy Story → *Doug's 1st Movie*, *The Simpsons Movie*, con una somiglianza del 34-38%);
+- **niente generi per i film con un genere solo**: peggiora proprio i film con un genere raro (*Capitalism: A Love Story*, documentario, tornava ad avere *The Wolf of Wall Street* e *American Psycho*) e i consigli con un genere estraneo risalivano dal 14% al 18%; il problema vero è un genere comune come Drama, e lo risolve già il peso g;
+- **Jaccard pesato con la rarità dei generi**: misure quasi uguali al Jaccard semplice, anzi un po' peggiori (15,4% contro 14,1% di consigli con un genere estraneo); la rarità serve invece a decidere g;
+- **toni del quiz** dentro `similar`: i punteggi dei toni vengono dagli stessi embedding, quindi non aggiungono informazioni; da soli davano liste quasi uguali a prima (Toy Story ridava *Funny Games*);
+- **anni** del film: dicono poco sulla somiglianza (per Interstellar, *2001: Odissea nello spazio* del 1968 è un ottimo consiglio);
+- **diversificazione** dei risultati (MMR): risolve un altro problema (i sette Batman per The Dark Knight) e va contro l'obiettivo dei film più simili.
+
+Leggendo a mano il campione di 45 film, la versione con i soli generi (senza voto) migliorava circa 25 film, ne lasciava circa 15 quasi uguali e ne peggiorava un po' 3 (*Super Size Me*, Forrest Gump, Inception). Il voto, confrontato con quella versione, aiuta quasi sempre: per Inception *Memento* torna al 4° posto, per Forrest Gump *The Notebook* passa primo. Restano due piccoli scivoloni: *Super Size Me*, e *Sharknado*, dove entrano horror famosi che non parlano di squali.
+
+**Cosa cambia**: un solo ordinamento, nella stessa `SimilarMovieStrategy` (stesso `mode`, niente strategia nuova, Registry e Core invariati). Due passi:
+1. si tolgono il film scelto e gli `exclude_ids` e si prendono i **100 film più simili per descrizione** (cosine), a parità di somiglianza prima i più votati, poi l'id più basso;
+2. si riordinano con `score = (1 − g − 0,10) × cosine + g × generi in comune + 0,10 × voto`, dove i **generi in comune** sono l'indice di Jaccard, **g** (da 0 a 0,30) cresce con la rarità dei generi del film scelto (un Western dice molto, un Drama poco) e il **voto** è corretto come fa IMDb con 50 voti verso la media del catalogo, poi riportato da 0 a 1.
+
+La formula completa, con gli esempi del peso dei generi, è nel §4 del contratto. La percentuale mostrata nel sito è questo `score`, quindi i risultati sono sempre in ordine di percentuale. Il voto sposta lo `score` di circa 2 punti (9 volte su 10 meno di 4, al massimo circa 7).
+
+**File**:
+- **`ai-service/app/catalog.py`**: `vote_average` è tra le colonne obbligatorie (senza, il servizio non parte e l'errore la nomina) e c'è il nuovo campo `vote_averages`.
+- **`ai-service/app/strategies/similar.py`**: riscritto. In cima le costanti commentate (`POOL` 100, `GENRES_MAX` 0,30, `RARE_SHARE` 0,05, `QUALITY` 0,10, `MIN_VOTES` 50), poi sei funzioni pubbliche (`genre_matrix`, `genre_weights`, `genre_overlap`, `corrected_votes`, `vote_quality`, `similar_score`) che usa anche lo script. Generi, pesi e voti si calcolano una volta in `__init__`, all'avvio (circa 1 ms); ogni richiesta prende circa 1 ms. L'ordine finale resta quello di `rank()` di `base.py`. Il commento sulla cosine similarity del vector space model è rimasto, riscritto come commento normale.
+- **`ai-service/tests/helpers.py`**: la colonna `voto` nel mini catalogo. I tre gemelli 115-117 hanno lo stesso voto, 7,0, sopra la media, così il 117 con più voti resta primo anche con il voto corretto.
+- **`ai-service/tests/test_catalog.py`**: voto letto, voto mancante uguale a 0, colonna `vote_average` mancante.
+- **`ai-service/tests/test_similar.py`**: riscritto, 18 test. Lo score atteso è ricalcolato a mano nel test con i numeri del contratto, senza usare il codice del servizio. Test nuovi: film fuori dai 100 mai restituito (con `POOL` abbassato nel test), `exclude_ids` tolti prima di scegliere i 100, spareggi nella scelta dei 100, i generi in comune che fanno salire un film, i generi rari che pesano di più, il voto corretto con pochi voti, il voto da 0 a 1. Per controprova abbiamo rotto apposta `similar.py` in cinque modi (senza voto, senza gruppo, spareggio invertito, voto non corretto, peso senza tetto): ogni volta almeno un test fallisce.
+- **`scripts/check_similar.py`** (nuovo): confronta i consigli di prima (sola cosine) con quelli del servizio, chiamando `SimilarMovieStrategy` per ogni film, quindi misura esattamente ciò che si vede nel sito. Si lancia dalla cartella principale con il Python dell'AI: `ai-service\.venv\Scripts\python scripts\check_similar.py --out prova_similar.txt`, oppure con `--movie <id>` per singoli film. Ci mette circa 40 secondi.
+- **`docs/ai-contract.md`**: riga dello `score` nel §3, `similar` nel §4, colonne lette dall'AI nel §6, test di `similar` nel §7, nuova sottosezione nel §8.
+
+**Numeri** (primi 20 consigli di tutti i 4743 film, prima → dopo):
+
+| misura | prima | dopo |
+|---|---|---|
+| consigli con un genere di registro (Animation, Family, Comedy, Horror, Documentary) che il film scelto non ha | 28,0% | 13,2% |
+| consigli senza nessun genere in comune | 21,7% | 3,4% |
+| somiglianza media di descrizione | 48,7% | 46,5% |
+| voto corretto medio dei consigli | 6,44 | 6,63 |
+| consigli che c'erano già prima | | 69,1% |
+
+Qualche esempio dei primi posti dopo la modifica. Interstellar: *The Martian*, *A.I.*, *Close Encounters of the Third Kind*. Toy Story: *Toy Story 2* e *3*, *The Lego Movie*, *A Christmas Story*. Water: *The Painted Veil*, *Water for Elephants*. The Running Man: *Death Race 2000*, *Death Race*, *The Matrix*. The Imitation Game: *U-571*, *Schindler's List*.
+
+**Limite noto**: dove il catalogo non ha buoni vicini anche i consigli migliori restano lontani. Per Garfield, dopo il seguito, tutti gli altri film hanno una cosine tra 0,35 e 0,45; con il "Load more" compare *Batman* (1966), la versione comica con Adam West (Family|Comedy, keyword "black cat"), che prima era al 5° posto e ora è al 22°.
+
+Test verdi: AI 120 (erano 109), Core 165 senza toccarli. Provato anche nel sito.
+
+**Come spiegarlo all'esame**, in breve:
+- gli embedding rappresentano la descrizione di ogni film e la cosine misura quanto due descrizioni si somigliano;
+- si lavora in due passi: prima i 100 più simili per descrizione, così l'argomento non si perde, poi un riordino con generi e voto;
+- i generi rari contano di più perché dicono di più sul film (un Western è quasi sempre un Western, un Drama può essere qualsiasi cosa); il peso si calcola dal catalogo, come l'IDF;
+- il voto è corretto come fa IMDb, perché pochi voti non sono affidabili; nel punteggio conta solo il 10%, quindi in pratica decide tra film quasi ugualmente simili;
+- i numeri sono stati scelti misurando su tutto il catalogo con `check_similar.py`, non a occhio;
+- l'architettura non è cambiata: grazie alla Strategy è cambiata solo una classe, e né l'endpoint né il Core se ne sono accorti;
+- sviluppo futuro: usare i dati degli utenti (filtraggio collaborativo, ad esempio con MovieLens), oppure un catalogo TMDB più grande, che le formule gestiscono da sole perché calcolano tutto dal catalogo.

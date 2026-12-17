@@ -92,9 +92,9 @@ L'AI non sa niente dell'interruttore né della watchlist: toglie semplicemente g
 ```
 
 - `results`: al massimo `limit` film, già in ordine (§4). In `quiz`, se si è allentato qualche filtro, al massimo 20 (o `limit`, se è più piccolo).
-- `score`: cosine similarity, arrotondata a 3 decimali e portata a 0 se negativa. Il Core decide come mostrarla (es. "73% match").
-  - In `similar` è la somiglianza col film scelto.
-  - In `quiz` è la somiglianza con il tono.
+- `score`: da 0 a 1, arrotondato a 3 decimali e portato a 0 se negativo. Il Core decide come mostrarlo (es. "73% match").
+  - In `similar` unisce la somiglianza di descrizione col film scelto, i generi in comune e il voto (§4).
+  - In `quiz` è la cosine similarity con il tono.
 - `relaxed_filters`: i filtri allentati, nell'ordine in cui è successo. Valori possibili: `"runtime"`, `"years"`, `"genres"`. In `similar` è sempre `[]`.
 - `applied`: i filtri **realmente usati** dopo l'allentamento, con null = tolto. Il Core li usa per il messaggio all'utente, es. "We widened the years to 1980–2020". In `similar` vale `null`.
 - `exact_count`: in `quiz`, quanti tra i primi film di `results` sono **esatti** (rispettano tutti i filtri scelti); quelli dopo sono **allentati**. Il Core lo usa per mostrare due sezioni. Se non si è allentato niente vale quanto la lunghezza di `results`. In `similar` vale `null`.
@@ -119,9 +119,20 @@ L'AI non sa niente dell'interruttore né della watchlist: toglie semplicemente g
 - I film in `exclude_ids` vengono tolti **prima** di ordinare e di allentare i filtri. Quando contiene la watchlist (interruttore "Hide movies already in my watchlist" acceso), i risultati sono tutti film nuovi per l'utente.
 
 ### `similar` ("What do you like?")
-- Cosine similarity tra l'embedding del film scelto e tutti gli altri film.
-- Si escludono il film stesso e gli `exclude_ids`.
-- Ordine: `score` decrescente, poi voti, poi id.
+Due passi:
+1. **Gruppo**: si tolgono il film scelto e gli `exclude_ids`, poi si prendono i **100 film più simili per descrizione** (cosine similarity tra gli embedding). A parità di somiglianza entrano prima i più votati, poi l'id più basso.
+2. **Riordino**: ogni film del gruppo riceve lo `score`
+
+   ```
+   score = (1 − g − 0,10) × cosine + g × generi in comune + 0,10 × voto
+   ```
+
+   - **generi in comune**: indice di Jaccard tra i generi dei due film (generi in comune / generi in tutto), da 0 a 1.
+   - **g**, il peso dei generi, dipende dal film scelto e va da 0 a 0,30. La rarità di un genere è `log(film del catalogo / film con quel genere)`, e `g = 0,30 × min(1, rarità media dei generi del film scelto / log(1 / 0,05))`: è al massimo quando i generi del film sono rari come un genere che ha il 5% dei film o meno. Così un genere raro (Western, Documentary, Animation) dice molto del film e uno comune (Drama) poco. Esempi: Fight Club (solo Drama) 7%, Forrest Gump 11%, Interstellar 16%, Toy Story 21%, un film solo Western o solo Documentary 30%.
+   - **voto**: voto corretto come fa IMDb, `(voti × voto medio + 50 × media del catalogo) / (voti + 50)`, con la media del catalogo pesata sui voti, poi riportato da 0 (il peggiore del catalogo) a 1 (il migliore). Con pochi voti si avvicina alla media: tre voti da 10 non bastano a passare davanti a un classico. 50 è lo stesso `MIN_VOTES` delle statistiche del Core.
+- Ordine: `score` decrescente, poi voti, poi id. La percentuale mostrata è questo `score`, quindi i risultati sono sempre in ordine di percentuale.
+- Nel punteggio il voto conta solo il 10%, quindi in pratica decide tra film quasi ugualmente simili: sposta lo `score` di circa 2 punti, quasi sempre meno di 4.
+- Rarità dei generi, pesi e voti si calcolano dal catalogo **una volta all'avvio**. I numeri (100, 0,30, 5%, 0,10, 50) sono costanti in cima a `app/strategies/similar.py`, scelte misurando su tutto il catalogo con `scripts/check_similar.py` (§8).
 
 ### `quiz` ("Feeling lucky")
 
@@ -215,6 +226,7 @@ Gli ultimi cinque toni sono stati aggiunti dopo e provati il 10/12/2026 con `ton
 - Nel CSV i generi sono separati da `|`.
 - Generi validi: Action, Adventure, Animation, Comedy, Crime, Documentary, Drama, Family, Fantasy, Foreign, History, Horror, Music, Mystery, Romance, Science Fiction, TV Movie, Thriller, War, Western.
 - Il primo e l'ultimo anno, la durata massima e i generi validi vanno **calcolati dal catalogo all'avvio**, non scritti nel codice: il catalogo può cambiare.
+- Da `catalog.csv` l'AI legge le colonne `id`, `title`, `year`, `runtime`, `genres`, `vote_count` e `vote_average` (quest'ultima serve al voto di `similar`). Sono obbligatorie: se ne manca una il servizio non parte e il messaggio d'errore la nomina. `keywords`, `director` e `overview` servono solo a costruire gli embedding e al Core.
 
 ## 7. Chi fa cosa
 
@@ -273,7 +285,7 @@ I nomi qui sotto sono quelli del diagramma delle classi consegnato nel documento
 ### Test dell'AI Service
 Come per il Core, i test si lanciano con `pytest` e devono passare prima di ogni push. pytest e `httpx2` (che serve al `TestClient`) non sono in `requirements.txt`, perché all'immagine Docker non servono: stanno in `requirements-dev.txt`, da installare una volta nel `.venv` dell'AI con `pip install -r requirements-dev.txt`. Poi, dalla cartella `ai-service`, basta `python -m pytest`. Coprono almeno:
 - **il contratto**, con il `TestClient` di FastAPI: formato di `/health` e di `/recommend` (nomi e tipi dei campi, compreso `exact_count`), 404 per un film inesistente, 422 per un input non valido (`mode` sconosciuto, tono sconosciuto, genere che non esiste, più di 2 generi, anni invertiti, `limit` fuori da 1–100);
-- **`similar`**: il film scelto e gli `exclude_ids` non compaiono mai, i risultati sono al massimo `limit`, la stessa richiesta dà sempre la stessa risposta;
+- **`similar`**: il film scelto e gli `exclude_ids` non compaiono mai (e si tolgono prima di scegliere i 100), i risultati sono al massimo `limit`, la stessa richiesta dà sempre la stessa risposta; un film fuori dai 100 non torna mai; ordine e `score` seguono la formula, ricalcolata a mano nel test; i generi in comune fanno salire un film e quelli rari pesano di più; il voto corretto con pochi voti; gli spareggi nella scelta dei 100 e nell'ordine;
 - **`quiz`**: i filtri (generi in OR, anni e durata compresi), l'ordine per tono e poi per voti e id, l'allentamento nell'ordine giusto (durata, anni, generi) con `relaxed_filters` e `applied` corretti, il risultato mai vuoto; gli esatti sempre prima degli allentati, con `exact_count` giusto; al massimo 20 film quando si allenta, fino a `limit` quando non si allenta.
 
 Per non caricare il modello vero a ogni test conviene usare un mini catalogo e degli embedding finti, scritti a mano. `build_catalog.py` fa già così: accetta un codificatore da sostituire nei test.
@@ -287,3 +299,10 @@ Questo elenco è il minimo indispensabile: ogni nuova funzione, correzione o cas
 - Sono tolte dal CSV e non solo dal testo per gli embedding, quindi è cambiata anche la versione del catalogo (oggi `50ace13fc9b2`): Core e AI si accorgono se uno dei due ha il catalogo vecchio.
 - Gli ID e i film sono gli stessi di prima: le watchlist salvate non cambiano.
 - `dataset/catalog/` non è nel repository: dopo il pull **ognuno rilancia** `build_catalog.py` completo (non `--catalog-only`) con il Python dell'AI, dalla cartella principale: `ai-service\.venv\Scripts\python scripts\build_catalog.py`.
+
+### Ordinamento di `similar` con generi e voto (fatto)
+Con la sola cosine similarity i consigli mescolavano argomento e registro (Interstellar → cartoni a tema spazio, Toy Story → horror) e si facevano ingannare dalle parole del titolo (Water → *Lady in the Water*, The Running Man → *Runner Runner*). Ora lo `score` di `similar` tiene conto anche dei generi e del voto (§4).
+- `scripts/check_similar.py` confronta, su tutti i 4743 film, i primi 20 consigli di prima (sola cosine) con quelli del servizio, che chiama direttamente. I consigli con un genere "di registro" (Animation, Family, Comedy, Horror, Documentary) che il film scelto non ha scendono dal 28,0% al 13,2%, quelli senza nessun genere in comune dal 21,7% al 3,4%; la somiglianza media di descrizione cala poco (dal 48,7% al 46,5%) e il voto medio dei consigli sale (da 6,44 a 6,63). Lo script stampa anche, per un campione di 45 film, i primi consigli delle due versioni affiancati (uso: `ai-service\.venv\Scripts\python scripts\check_similar.py --out prova_similar.txt`, oppure `--movie <id>` per singoli film).
+- Il gruppo dei 100 serve a non perdere l'argomento: generi e voto riordinano film già simili per descrizione, non ne portano di lontani.
+- Il formato della risposta non cambia e il catalogo non va rigenerato: cambia solo il significato di `score` in `similar`, e l'AI ora legge anche `vote_average`. Il Core non cambia.
+- Limite: dove il catalogo non ha buoni vicini anche i consigli migliori restano lontani. Per esempio, per Garfield, dopo il seguito tutti gli altri film hanno una cosine tra 0,35 e 0,45.
