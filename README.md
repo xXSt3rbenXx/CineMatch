@@ -100,9 +100,11 @@ Serve l'ambiente del Core (quello dell'AI c'è già dal punto 1):
 ```powershell
 cd core
 python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pip install -r requirements-dev.txt
 cd ..
 ```
+
+Come per l'AI, `requirements-dev.txt` installa le dipendenze del Core più quelle dei test.
 
 Poi i due servizi, ognuno nel suo terminale:
 

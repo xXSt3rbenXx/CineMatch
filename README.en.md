@@ -100,9 +100,11 @@ You need the Core environment (the AI one is already there from step 1):
 ```powershell
 cd core
 python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pip install -r requirements-dev.txt
 cd ..
 ```
+
+As for the AI, `requirements-dev.txt` installs the Core dependencies plus the test dependencies.
 
 Then the two services, each in its own terminal:
 
