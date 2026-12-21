@@ -9,11 +9,12 @@ Riferimento unico per le parti in comune. Chi cambia qualcosa qui avvisa gli alt
   - `http://ai:8001` dentro Docker;
   - `http://localhost:8001` in locale.
 - L'AI monta `dataset/catalog` **in sola lettura** e legge `catalog.csv`, `embeddings.npy` e `meta.json`. Gli ID sono quelli di `catalog.csv`.
+  - La cartella arriva dalla variabile `CATALOG_DIR`: in Docker vale `/data/catalog`, dove il compose monta il catalogo, ed è impostata nel Dockerfile dell'AI. Senza la variabile, in locale, l'AI usa `dataset/catalog` della cartella principale, la stessa che legge il Core.
 - Modello: `all-MiniLM-L6-v2`.
 - PyTorch **solo CPU**: nel requirements usare `--extra-index-url https://download.pytorch.org/whl/cpu`.
 - Il modello si scarica **durante la build dell'immagine**, non al primo avvio.
 - L'AI è **stateless**: tutto quello che serve arriva nella richiesta.
-- Il Core si avvia anche se l'AI è spenta (niente `depends_on` bloccante). In quel caso mostra "Recommendations are unavailable right now" e il resto del sito funziona.
+- Il Core si avvia anche se l'AI è spenta (niente `depends_on` bloccante). In quel caso mostra "Recommendations are unavailable right now. Please try again in a moment." e il resto del sito funziona.
 - Il Core usa un timeout di **1 s per la connessione e 2 s per la lettura** verso l'AI. Per l'AI non c'è Circuit Breaker: c'è solo sulle locandine TMDB.
 - Obiettivo di prestazioni: risposta entro **300 ms**, da misurare sul prototipo.
 
@@ -92,11 +93,11 @@ L'AI non sa niente dell'interruttore né della watchlist: toglie semplicemente g
 ```
 
 - `results`: al massimo `limit` film, già in ordine (§4). In `quiz`, se si è allentato qualche filtro, al massimo 20 (o `limit`, se è più piccolo).
-- `score`: da 0 a 1, arrotondato a 3 decimali e portato a 0 se negativo. Il Core decide come mostrarlo (es. "73% match").
+- `score`: da 0 a 1, arrotondato a 3 decimali e portato a 0 se negativo. Il Core decide come mostrarlo: "73% match" in `similar`, "73% mood" in `quiz`.
   - In `similar` unisce la somiglianza di descrizione col film scelto, i generi in comune e il voto (§4).
-  - In `quiz` è la cosine similarity con il tono.
+  - In `quiz` è la cosine similarity con il tono. Generi, anni e durata sono solo filtri e non entrano nello score: per questo il Core lo chiama "mood" e non "match".
 - `relaxed_filters`: i filtri allentati, nell'ordine in cui è successo. Valori possibili: `"runtime"`, `"years"`, `"genres"`. In `similar` è sempre `[]`.
-- `applied`: i filtri **realmente usati** dopo l'allentamento, con null = tolto. Il Core li usa per il messaggio all'utente, es. "We widened the years to 1980–2020". In `similar` vale `null`.
+- `applied`: i filtri **realmente usati** dopo l'allentamento, con null = tolto. Il Core li usa per mostrare all'utente i filtri allargati, come pillole scritte in decenni (es. "1980s – 2010s"). In `similar` vale `null`.
 - `exact_count`: in `quiz`, quanti tra i primi film di `results` sono **esatti** (rispettano tutti i filtri scelti); quelli dopo sono **allentati**. Il Core lo usa per mostrare due sezioni. Se non si è allentato niente vale quanto la lunghezza di `results`. In `similar` vale `null`.
 
 ### Errori
@@ -202,7 +203,7 @@ L'embedding di un film non contiene solo la sinossi: contiene titolo, `Genres: �
 
 I due controlli li fa `scripts/check_tones.py`, che usa il modello vero e il catalogo. Si lancia dalla cartella principale con il Python dell'AI, `ai-service\.venv\Scripts\python scripts\check_tones.py`. Le opzioni `--top` e `--tone` scelgono quanti film mostrare e quale tono. Se due toni sono troppo vicini, lo script esce con codice 1.
 
-### Proposta iniziale da provare
+### Frasi in uso
 Le keywords sono state verificate sul catalogo: ognuna compare in almeno 10 film.
 
 - **light**: "A group of friends get into hilarious misadventures on a road trip. Keywords: friendship, best friend, group of friends, road trip, party, holiday."
@@ -218,7 +219,7 @@ Le keywords sono state verificate sul catalogo: ognuna compare in almeno 10 film
 - **musical**: "A young singer chases her dream of performing on the big stage, one song and one dance at a time. Keywords: musical, music, singer, dancing, dance, concert."
 - **coming_of_age**: "A shy teenager survives high school, first crushes and a summer that changes everything. Keywords: coming of age, teenager, high school, school, summer."
 
-Gli ultimi cinque toni sono stati aggiunti dopo e provati il 10/12/2026 con `tone_report` (i primi 15 film di ogni tono e la similarità tra i toni). Nessuna coppia supera 0.8: la più vicina è `mind_bending` / `thought_provoking` con 0.444. `dark`, `inspiring`, `musical` e `coming_of_age` danno film coerenti (gangster e crimine; sport e storie di riscatto; danza e canto; scuola e adolescenza). `thought_provoking` con una frase sola ("A lonely man questions his identity...") era il più debole: punteggi bassi (0.35–0.45) e film presi per parole singole come "lonely" o "life" (es. *A Lonely Place to Die*). Ora ha due frasi, una sull'essere umani e una sul mettere in dubbio il mondo in cui si vive: i primi film sono tra gli altri *A.I.*, *The Man from Earth*, *Her*, *The Matrix*, *Gattaca* e *The Invention of Lying*, i punteggi salgono a 0.42–0.55 e il tono più vicino diventa `mind_bending` con 0.444 (con `emotional` scende da 0.567 a 0.387).
+Gli ultimi cinque toni sono stati aggiunti dopo e provati il 10/12/2026 con `tone_report` (i primi 15 film di ogni tono e la similarità tra i toni). Nessuna coppia supera 0.8: la più vicina è `mind_bending` / `thought_provoking` con 0.444. `dark`, `inspiring`, `musical` e `coming_of_age` danno film coerenti (gangster e crimine; sport e storie di riscatto; danza e canto; scuola e adolescenza). `thought_provoking` con una frase sola ("A lonely man questions his identity...") era il più debole: punteggi bassi (0.35–0.45) e film presi per parole singole come "lonely" o "life" (es. *A Lonely Place to Die*). Ora ha due frasi, una sull'essere umani e una sul mettere in dubbio il mondo in cui si vive: i primi film sono tra gli altri *A.I.*, *The Man from Earth*, *Her*, *The Matrix*, *Gattaca* e *The Invention of Lying*, i punteggi salgono a 0.42–0.55 e il tono più vicino diventa `mind_bending` con 0.444 (con `emotional` scende da 0.567 a 0.387). Il 16/12/2026 tutte e dodici le frasi sono state riverificate con `scripts/check_tones.py` sul catalogo `50ace13fc9b2`, con gli stessi risultati.
 
 ## 6. Dati del catalogo utili
 
@@ -239,13 +240,13 @@ Gli ultimi cinque toni sono stati aggiunti dopo e provati il 10/12/2026 con `ton
 
 **Core**:
 - il client verso l'AI, con i timeout;
-- un finto AI con lo stesso formato, per lavorare in parallelo;
+- un finto AI con lo stesso formato, per lavorare in parallelo: `scripts/fake_ai.py`, che si avvia dalla cartella principale con `core\.venv\Scripts\python -m uvicorn --app-dir scripts fake_ai:app --port 8001`. In `similar` ordina per generi in comune e voti, nel quiz applica filtri e allentamento veri ma ordina per voti, con percentuali finte;
 - le pagine "What do you like?" e "Feeling lucky", con:
   - l'interruttore "Hide movies already in my watchlist", acceso di default: se è acceso, il Core manda in `exclude_ids` i film della watchlist;
   - il "Load more" (20 film per volta, fino a 100): in "What do you like?" sempre, in "Feeling lucky" solo se `relaxed_filters` è vuoto;
   - in "Feeling lucky", sopra i risultati, "Try different answers", che riapre il form con le risposte già compilate;
   - i risultati del quiz in due sezioni, esatti e allentati, usando `exact_count`;
-  - la percentuale di somiglianza;
+  - la percentuale: "% match" in "What do you like?", "% mood" in "Feeling lucky", con le maschere del teatro e una spiegazione al passaggio del mouse;
   - il messaggio sui filtri allentati;
   - il messaggio "AI non disponibile".
 
@@ -264,8 +265,9 @@ I nomi qui sotto sono quelli del diagramma delle classi consegnato nel documento
       return {mode: cls(catalog, tone_scores) for mode, cls in REGISTRY.items()}
   ```
 
-- **Context** in `app/main.py`: all'avvio carica il catalogo, calcola i punteggi dei toni con `compute_tone_scores(catalog, encode_tones(encoder))` e chiama `build_strategies` una volta sola, salvando il risultato in `strategies`. La route `recommend(body: RecommendRequest) -> RecommendResponse` (con `def`, non `async def`) prende la strategia con `strategies[body.mode]` e chiama il suo `recommend(body)`. Nessun `if` sul `mode`: la scelta la fa il dizionario.
+- **Context** in `app/main.py`: la funzione `create_app` crea l'applicazione e, all'avvio (nel `lifespan`), carica il catalogo, calcola i punteggi dei toni con `compute_tone_scores(catalog, encode_tones(encoder))` e chiama `build_strategies` una volta sola, salvando il risultato in `app.state.strategies`. La route `recommend(body: RecommendRequest, request: Request) -> RecommendResponse` (con `def`, non `async def`) prende la strategia con `request.app.state.strategies[body.mode]` e chiama il suo `recommend(body)`. Nessun `if` sul `mode`: la scelta la fa il dizionario. `create_app` accetta anche la cartella del catalogo e il codificatore, che i test sostituiscono con un mini catalogo e un codificatore finto.
 - **`Recommendation`** in `strategies/base.py` ha anche il campo `exact_count: int | None = None`. Lo riempie `QuizStrategy`; in `similar` resta `None`.
+- **Errori delle strategie**: in `strategies/base.py` ci sono `MovieNotFoundError` (film non nel catalogo) e `UnknownGenreError` (generi che non esistono, con la loro posizione nella lista). Le strategie le alzano e due `exception_handler` in `main.py` le trasformano in 404 e in 422, quest'ultimo con lo stesso formato dei 422 automatici di FastAPI. Così la route non deve conoscere gli errori delle singole strategie.
 - **Validazione di `mode`**: in `schemas.py` il campo è `mode: str`, non un `Literal`, con un `field_validator` che accetta solo le chiavi del `REGISTRY` e altrimenti alza `ValueError` (FastAPI lo trasforma in 422). Il `REGISTRY` va importato dentro il validatore, per evitare l'import circolare con le strategie:
 
   ```python
@@ -286,9 +288,10 @@ I nomi qui sotto sono quelli del diagramma delle classi consegnato nel documento
 Come per il Core, i test si lanciano con `pytest` e devono passare prima di ogni push. pytest e `httpx2` (che serve al `TestClient`) non sono in `requirements.txt`, perché all'immagine Docker non servono: stanno in `requirements-dev.txt`, da installare una volta nel `.venv` dell'AI con `pip install -r requirements-dev.txt`. Poi, dalla cartella `ai-service`, basta `python -m pytest`. Coprono almeno:
 - **il contratto**, con il `TestClient` di FastAPI: formato di `/health` e di `/recommend` (nomi e tipi dei campi, compreso `exact_count`), 404 per un film inesistente, 422 per un input non valido (`mode` sconosciuto, tono sconosciuto, genere che non esiste, più di 2 generi, anni invertiti, `limit` fuori da 1–100);
 - **`similar`**: il film scelto e gli `exclude_ids` non compaiono mai (e si tolgono prima di scegliere i 100), i risultati sono al massimo `limit`, la stessa richiesta dà sempre la stessa risposta; un film fuori dai 100 non torna mai; ordine e `score` seguono la formula, ricalcolata a mano nel test; i generi in comune fanno salire un film e quelli rari pesano di più; il voto corretto con pochi voti; gli spareggi nella scelta dei 100 e nell'ordine;
-- **`quiz`**: i filtri (generi in OR, anni e durata compresi), l'ordine per tono e poi per voti e id, l'allentamento nell'ordine giusto (durata, anni, generi) con `relaxed_filters` e `applied` corretti, il risultato mai vuoto; gli esatti sempre prima degli allentati, con `exact_count` giusto; al massimo 20 film quando si allenta, fino a `limit` quando non si allenta.
+- **`quiz`**: i filtri (generi in OR, anni e durata compresi), l'ordine per tono e poi per voti e id, l'allentamento nell'ordine giusto (durata, anni, generi) con `relaxed_filters` e `applied` corretti, il risultato mai vuoto; gli esatti sempre prima degli allentati, con `exact_count` giusto; al massimo 20 film quando si allenta, fino a `limit` quando non si allenta;
+- **il Registry**: le due strategie registrate, un'istanza per modalità, e una strategia finta aggiunta solo al `REGISTRY` che risponde senza toccare l'endpoint (`tests/test_registry.py`).
 
-Per non caricare il modello vero a ogni test conviene usare un mini catalogo e degli embedding finti, scritti a mano. `build_catalog.py` fa già così: accetta un codificatore da sostituire nei test.
+Per non caricare il modello vero, i test usano un mini catalogo di 30 film inventati, ognuno pensato per un caso (`tests/helpers.py`), con embedding a 4 dimensioni scritti a mano e un codificatore finto che dà a ogni tono un asse fisso. Anche `build_catalog.py` accetta un codificatore da sostituire nei test.
 
 Questo elenco è il minimo indispensabile: ogni nuova funzione, correzione o caso particolare scoperto durante lo sviluppo va accompagnato dal suo test, così chi modifica il codice in seguito si accorge subito se rompe qualcosa.
 
@@ -305,4 +308,4 @@ Con la sola cosine similarity i consigli mescolavano argomento e registro (Inter
 - `scripts/check_similar.py` confronta, su tutti i 4743 film, i primi 20 consigli di prima (sola cosine) con quelli del servizio, che chiama direttamente. I consigli con un genere "di registro" (Animation, Family, Comedy, Horror, Documentary) che il film scelto non ha scendono dal 28,0% al 13,2%, quelli senza nessun genere in comune dal 21,7% al 3,4%; la somiglianza media di descrizione cala poco (dal 48,7% al 46,5%) e il voto medio dei consigli sale (da 6,44 a 6,63). Lo script stampa anche, per un campione di 45 film, i primi consigli delle due versioni affiancati (uso: `ai-service\.venv\Scripts\python scripts\check_similar.py --out prova_similar.txt`, oppure `--movie <id>` per singoli film).
 - Il gruppo dei 100 serve a non perdere l'argomento: generi e voto riordinano film già simili per descrizione, non ne portano di lontani.
 - Il formato della risposta non cambia e il catalogo non va rigenerato: cambia solo il significato di `score` in `similar`, e l'AI ora legge anche `vote_average`. Il Core non cambia.
-- Limite: dove il catalogo non ha buoni vicini anche i consigli migliori restano lontani. Per esempio, per Garfield, dopo il seguito tutti gli altri film hanno una cosine tra 0,35 e 0,45.
+- Limite: dove il catalogo non ha buoni vicini anche i consigli migliori restano lontani. Per esempio, per Garfield, dopo il seguito tutti gli altri film hanno una cosine tra 0,35 e 0,50.

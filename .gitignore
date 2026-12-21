@@ -8,3 +8,4 @@ __pycache__/
 .vscode/
 core/data/
 dataset/catalog/
+docs/docs_di_progetto/
