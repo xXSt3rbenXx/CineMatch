@@ -258,3 +258,20 @@ Il documento di progetto (fuori dal repository, come le versioni precedenti) è 
 **Problema**: la colonna "uguali a oggi" (quanti dei primi 20 consigli c'erano già prima della voce 14) era calcolata male. Il confronto tra le due liste non avveniva film per film, per un errore di indici in NumPy. Lo si vedeva dalla riga "oggi", che confronta la versione con sé stessa: doveva dare 100% e dava 72,9%. Anche il 69,1% della tabella della voce 14 era quindi sbagliato. Ce ne siamo accorti controllando il documento sulla validazione, che riportava quel numero.
 
 **Cosa cambia**: in `scripts/check_similar.py` il confronto ora prende, per ogni film, i consigli di oggi e quelli della versione e controlla quali compaiono in entrambe le liste. Rilanciato sul catalogo `50ace13fc9b2`: la riga "oggi" dà 100%, la versione finale **53,0%**. Quindi circa metà dei primi 20 consigli è cambiata, non un terzo; nei primi 10 ne resta il 47,5%. Le altre misure (somiglianza, generi di registro, nessun genere in comune, voto, voti) non cambiano. La voce 14 resta com'era; il 69,1% non compare nel contratto né nel documento di progetto v5.
+
+### 21. Nuovo `scripts/check_latency.py`: tempi di risposta dei consigli
+
+**Problema**: l'obiettivo dei 300 ms (documento di progetto e contratto, §1) non aveva ancora una misura ripetibile. La prima misura del documento sulla validazione era fatta a mano, con il cronometro di PowerShell, su 10 richieste e un solo film.
+
+**Cosa cambia**: lo script misura i tempi su tre livelli, con le stesse richieste che manda il Core (limit 100, nessun film escluso):
+- **A, calcolo**: solo `recommend()` della strategia, sul catalogo vero e con il modello vero per i toni;
+- **B, AI**: `POST /recommend` all'AI accesa, cioè la definizione dei 300 ms;
+- **C, Core**: la pagina completa (`/similar?movie=...&find=true` e `/feeling-lucky?...`), senza le locandine, che il browser chiede dopo.
+
+Per ogni modalità fa 20 richieste di riscaldamento e ne misura 200: in `similar` su film scelti a caso con un seme fisso, nel quiz a rotazione sui 12 toni, metà con il solo tono e metà con generi, decenni e durata. Stampa media, mediana, P95, P99, minimo, massimo, quota sotto i 300 ms ed errori, più data, commit e versione del catalogo. Confronta anche il P99 dell'AI con il timeout di lettura del Core, letto da `core/app/routers/recommend.py`. Con `--concurrency N` rifà B e C con N client in parallelo e misura anche le richieste al secondo. Un livello spento viene saltato. Usa solo la libreria standard per l'HTTP e si lancia con il Python dell'AI:
+
+```powershell
+ai-service\.venv\Scripts\python scripts\check_latency.py --out latenze.txt
+```
+
+**Da sapere**: gli indirizzi predefiniti sono `127.0.0.1` e non `localhost`. Su Windows `localhost` prova prima l'IPv6, e la porta dell'AI è aperta solo in IPv4 (`127.0.0.1:8001` nel compose): ogni connessione nuova aspettava circa 2 s prima di ripiegare. Ce ne siamo accorti nella prova in parallelo, dove la prima richiesta di ogni client durava 2,1 s. Per lo stesso motivo ogni client apre la connessione con un `/health` non misurato prima delle misure. Il Core non ha questo problema: dentro Compose chiama l'AI con il nome del servizio.
