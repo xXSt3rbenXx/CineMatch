@@ -7,7 +7,7 @@ Riferimento unico per le parti in comune. Chi cambia qualcosa qui avvisa gli alt
 - Servizio `ai` nel docker-compose, porta **8001**.
 - Il Core lo raggiunge con la variabile `AI_SERVICE_URL`:
   - `http://ai:8001` dentro Docker;
-  - `http://localhost:8001` in locale.
+  - `http://127.0.0.1:8001` in locale (non `localhost`: su Windows prova prima l'IPv6 e rallenta ogni chiamata).
 - L'AI monta `dataset/catalog` **in sola lettura** e legge `catalog.csv`, `embeddings.npy` e `meta.json`. Gli ID sono quelli di `catalog.csv`.
   - La cartella arriva dalla variabile `CATALOG_DIR`: in Docker vale `/data/catalog`, dove il compose monta il catalogo, ed è impostata nel Dockerfile dell'AI. Senza la variabile, in locale, l'AI usa `dataset/catalog` della cartella principale, la stessa che legge il Core.
 - Modello: `all-MiniLM-L6-v2`.
@@ -16,7 +16,7 @@ Riferimento unico per le parti in comune. Chi cambia qualcosa qui avvisa gli alt
 - L'AI è **stateless**: tutto quello che serve arriva nella richiesta.
 - Il Core si avvia anche se l'AI è spenta (niente `depends_on` bloccante). In quel caso mostra "Recommendations are unavailable right now. Please try again in a moment." e il resto del sito funziona.
 - Il Core usa un timeout di **1 s per la connessione e 2 s per la lettura** verso l'AI. Per l'AI non c'è Circuit Breaker: c'è solo sulle locandine TMDB.
-- Obiettivo di prestazioni: risposta entro **300 ms**, da misurare sul prototipo.
+- Obiettivo di prestazioni: risposta entro **300 ms**, esclusa la fase di recupero delle locandine. Misurato sul prototipo con `scripts/check_latency.py`: P95 di 6,1 ms in `similar` e 2,6 ms in `quiz` su 200 richieste per modalità, al massimo 125 ms con 10 richieste in parallelo.
 
 > **Nota:** le route dell'AI possono essere normali `def` (sincrone). Il calcolo con NumPy è lavoro di CPU: dentro un `async def` bloccherebbe l'unico thread che gestisce le richieste, e il servizio non risponderebbe a nessun altro (nemmeno a `/health`) finché il calcolo non finisce. Con `def`, FastAPI esegue ogni richiesta in un thread a parte. Il Core invece chiama l'AI con un client asincrono (`httpx.AsyncClient`), perché aspetta la rete e non calcola; le locandine di TMDB passano da una route `def` con client sincrono, che FastAPI esegue nel threadpool. Le scelte dei due servizi sono indipendenti e non cambiano il contratto.
 

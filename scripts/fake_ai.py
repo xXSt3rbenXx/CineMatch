@@ -7,7 +7,7 @@
 #
 # Avvio, dalla cartella principale, con il Python del Core (ha già FastAPI e pandas):
 #   core\.venv\Scripts\python -m uvicorn --app-dir scripts fake_ai:app --port 8001
-# Il Core cerca l'AI proprio su http://localhost:8001: basta avviarlo come al solito.
+# Il Core cerca l'AI proprio su http://127.0.0.1:8001: basta avviarlo come al solito.
 
 import json
 from pathlib import Path

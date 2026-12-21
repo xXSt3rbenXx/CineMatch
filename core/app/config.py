@@ -20,5 +20,6 @@ COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
 # Token di TMDB per le locandine: facoltativo, senza si vedono i placeholder
 TMDB_TOKEN = os.getenv("TMDB_TOKEN")
 
-# Indirizzo dell'AI Service: http://ai:8001 dentro Docker, http://localhost:8001 in locale
-AI_SERVICE_URL = os.getenv("AI_SERVICE_URL", "http://localhost:8001").rstrip("/")
+# Indirizzo dell'AI Service: http://ai:8001 dentro Docker, http://127.0.0.1:8001 in locale
+# (127.0.0.1 e non localhost: su Windows localhost prova prima l'IPv6 e ogni chiamata aspetterebbe circa 250 ms)
+AI_SERVICE_URL = os.getenv("AI_SERVICE_URL", "http://127.0.0.1:8001").rstrip("/")
