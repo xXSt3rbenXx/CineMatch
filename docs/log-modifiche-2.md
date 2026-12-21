@@ -275,3 +275,19 @@ ai-service\.venv\Scripts\python scripts\check_latency.py --out latenze.txt
 ```
 
 **Da sapere**: gli indirizzi predefiniti sono `127.0.0.1` e non `localhost`. Su Windows `localhost` prova prima l'IPv6, e la porta dell'AI è aperta solo in IPv4 (`127.0.0.1:8001` nel compose): ogni connessione nuova aspettava circa 2 s prima di ripiegare. Ce ne siamo accorti nella prova in parallelo, dove la prima richiesta di ogni client durava 2,1 s. Per lo stesso motivo ogni client apre la connessione con un `/health` non misurato prima delle misure. Il Core non ha questo problema: dentro Compose chiama l'AI con il nome del servizio.
+
+### 22. Test di sicurezza del Core: `core/tests/test_security.py`
+
+**Problema**: alcune protezioni del Core non avevano un test. Il cookie di sessione `SameSite=lax` (la difesa dal CSRF), l'hash bcrypt nel database, le azioni che accettano solo POST, l'obbligo della `SECRET_KEY`, la separazione tra le watchlist di utenti diversi e l'escape del testo nelle pagine funzionavano, ma lo si vedeva solo leggendo il codice. Ce ne siamo accorti nella validazione, facendo l'elenco delle misure di sicurezza con il test che copre ciascuna.
+
+**Cosa cambia**: un file nuovo con 10 test (6 funzioni, due con più casi):
+- il cookie di sessione ha `SameSite=lax` e `HttpOnly`, e in locale non ha `Secure` (si attiva con `COOKIE_SECURE=true`);
+- nel database c'è solo l'hash bcrypt (`$2b$…`), mai la password;
+- `GET` su `/watchlist/add`, `/watchlist/remove`, `/watchlist/watched` e `/logout` risponde 405;
+- alice e bob vedono solo la propria watchlist, e un "togli" di bob non tocca quella di alice;
+- un `<script>` passato nell'indirizzo (`next_url` del login) arriva nella pagina come testo (`&lt;script&gt;`);
+- senza `SECRET_KEY`, o con una chiave sotto i 32 caratteri, il Core non parte. Questo test usa un processo a parte che ignora il `.env`, perché la configurazione si legge una volta sola all'import.
+
+Per controprova abbiamo spento l'autoescape dei template e messo il cookie a `SameSite=none` (solo in memoria, senza toccare i file): ogni volta il test corrispondente fallisce. Il codice dell'app non cambia.
+
+Test verdi: Core 175 (erano 165), AI 120.
