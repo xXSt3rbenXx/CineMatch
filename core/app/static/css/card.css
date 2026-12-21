@@ -90,6 +90,11 @@
   color: var(--accent);
 }
 
+.meta.match .icon {
+  width: 14px;
+  height: 14px;
+}
+
 .card-tags {
   display: flex;
   flex-wrap: wrap;

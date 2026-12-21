@@ -26,7 +26,7 @@
       <h2 class="zone-title" id="results">{{ "Matches all your answers" if widened_movies else "Recommended for you" }}</h2>
       {# L'interruttore della watchlist sta sotto il primo titolo dei risultati #}
       {% include "partials/watchlist_toggle.html" %}
-      {% with recommendations = exact %}{% include "partials/recommendations.html" %}{% endwith %}
+      {% with recommendations = exact, mood = true %}{% include "partials/recommendations.html" %}{% endwith %}
     {% endif %}
 
     {% if relaxed_filters %}
@@ -48,7 +48,7 @@
         {# Nessun film esatto: l'interruttore va qui, prima dei film trovati allentando i filtri #}
         {% if not exact %}{% include "partials/watchlist_toggle.html" %}{% endif %}
 
-        {% with recommendations = widened_movies, hide_login_notice = exact|length > 0 %}
+        {% with recommendations = widened_movies, hide_login_notice = exact|length > 0, mood = true %}
           {% include "partials/recommendations.html" %}
         {% endwith %}
 
@@ -85,7 +85,7 @@
       <p>Answer four quick questions and we'll find the right movie for tonight.</p>
       {# I quattro argomenti delle domande, nell'ordine in cui arrivano #}
       <ul class="quiz-preview">
-        <li>{{ icon("moon") }} Mood</li>
+        <li>{{ icon("masks") }} Mood</li>
         <li>{{ icon("clapper") }} Story</li>
         <li>{{ icon("calendar") }} Era</li>
         <li>{{ icon("clock") }} Time</li>

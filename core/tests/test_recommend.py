@@ -92,6 +92,7 @@ def test_similar_cards_without_login(client):
     with patch("app.routers.recommend._call_ai_service", new=AsyncMock(return_value=(FAKE_AI, None))):
         text = client.get("/similar", params={"movie": 157336, "find": "true"}).text
     assert "73% match" in text and "50% match" in text
+    assert "% mood" not in text
     assert "/api/poster/155" in text
     assert 'action="/watchlist/add"' not in text
     assert "/login?next_url=/similar%3Fmovie%3D157336%26find%3Dtrue" in text
@@ -107,7 +108,7 @@ def test_recommendations_heart_with_login(client):
     assert similar.count('action="/watchlist/add"') == 1
     assert similar.count('action="/watchlist/remove"') == 1
     assert "to save these movies" not in similar
-    assert "73% match" in lucky and 'action="/watchlist/remove"' in lucky
+    assert "73% mood" in lucky and 'action="/watchlist/remove"' in lucky
 
 # Da loggati la watchlist va in exclude_ids, a meno che non si spenga "Hide movies already in my watchlist"
 def test_exclude_watchlist_unless_included(client):
@@ -164,16 +165,17 @@ def test_quiz_exact_and_widened_sections(client):
                   applied={"genres": [], "year_min": 1980, "year_max": 2019, "max_runtime": None})
     with patch("app.routers.recommend._call_ai_service", new=AsyncMock(return_value=(answer, None))):
         text = client.get("/feeling-lucky", params={"tone": "tense", "year_min": "1990", "year_max": "2009"}).text
-    assert text.index("Matches all your answers") < text.index("73% match") < text.index("Expanding your search a bit")
+    assert text.index("Matches all your answers") < text.index("73% mood") < text.index("Expanding your search a bit")
     # L'interruttore sta una volta sola, sotto il primo titolo
     assert text.count("Hide movies already in my watchlist") == 1
-    assert text.index("Matches all your answers") < text.index("Hide movies already in my watchlist") < text.index("73% match")
-    assert text.index("Expanding your search a bit") < text.index("50% match")
+    assert text.index("Matches all your answers") < text.index("Hide movies already in my watchlist") < text.index("73% mood")
+    assert text.index("Expanding your search a bit") < text.index("50% mood")
+    # Nel quiz il bollino dice "mood", sia sugli esatti sia sugli allentati: lo score misura solo il tono
+    assert "% match" not in text
     assert "Only 1 movie matched all your answers. We widened:" in " ".join(text.split())
     assert '<span class="chip widened-chip">1980s – 2010s</span>' in text
     # La watchlist era esclusa: in fondo, dopo i film, il suggerimento per includerla
-    assert text.index("50% match") < text.index("may already be in your watchlist")
-
+    assert text.index("50% mood") < text.index("may already be in your watchlist")
 
 # exact_count null (in "similar" e finché il quiz dell'AI non lo riempie): tutti i film contano come esatti
 def test_quiz_exact_count_null(client):
@@ -181,7 +183,7 @@ def test_quiz_exact_count_null(client):
     with patch("app.routers.recommend._call_ai_service", new=AsyncMock(return_value=(answer, None))):
         response = client.get("/feeling-lucky", params={"tone": "light"})
     assert response.status_code == 200
-    assert "73% match" in response.text and "Expanding your search a bit" not in response.text
+    assert "73% mood" in response.text and "Expanding your search a bit" not in response.text
 
 
 # Scelto il film, la pagina chiede conferma senza chiamare l'AI; con find=true arrivano i consigli

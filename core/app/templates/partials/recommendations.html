@@ -4,7 +4,8 @@
    - saved_ids: id dei film salvati dall'utente, oppure None se non ha fatto login
    - page_size: quanti film mostrare alla volta; con più film compaiono "Load more" e "Back to top"
      (load_more.js), che riporta al titolo della lista con id="results"
-   - hide_login_notice (facoltativa): true per non ripetere l'invito al login in una seconda lista #}
+   - hide_login_notice (facoltativa): true per non ripetere l'invito al login in una seconda lista
+   - mood (facoltativa): true nel quiz, passato alle schede per il bollino "% mood" #}
 
 {# Da non loggati niente cuore: il login riporta a questa stessa pagina, con gli stessi consigli #}
 {% if saved_ids is none and not hide_login_notice %}

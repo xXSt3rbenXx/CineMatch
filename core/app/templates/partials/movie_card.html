@@ -5,7 +5,8 @@
    - movie: il film (dizionario restituito da get_movie)
    - saved_ids: id dei film salvati dall'utente, oppure None se non ha fatto login (niente cuore)
    - watched_ids (facoltativa): id dei film già visti; se c'è, compare anche il ✓
-   - score (facoltativa): somiglianza da 0 a 1 data dall'AI; se c'è, compare la percentuale #}
+   - score (facoltativa): somiglianza da 0 a 1 data dall'AI; se c'è, compare la percentuale
+   - mood (facoltativa): true nel quiz, dove lo score misura solo il tono scelto; il bollino diventa "% mood" con le maschere #}
 
 {# data-movie-id: serve a cards.js per aprire la scheda arrivando da /watchlist#movie-id #}
 <details class="movie-card" data-movie-id="{{ movie.id }}">
@@ -15,9 +16,14 @@
       <span class="card-meta">
         <span class="meta">{{ icon("calendar") }} {{ movie.year }}</span>
         <span class="meta">{{ icon("clock") }} {{ movie.runtime }} min</span>
-        {# Somiglianza calcolata dall'AI: c'è solo nei consigli #}
+        {# Somiglianza calcolata dall'AI: c'è solo nei consigli.
+           Nel quiz misura solo il tono, perché le altre risposte sono filtri (contratto, §4): lo dice il bollino #}
         {% if score is defined and score is not none %}
-          <span class="meta match">{{ (score * 100) | round | int }}% match</span>
+          {% if mood is defined and mood %}
+            <span class="meta match" title="Mood match: how close this movie is to the mood you picked">{{ icon("masks") }} {{ (score * 100) | round | int }}% mood</span>
+          {% else %}
+            <span class="meta match">{{ (score * 100) | round | int }}% match</span>
+          {% endif %}
         {% endif %}
       </span>
     </span>

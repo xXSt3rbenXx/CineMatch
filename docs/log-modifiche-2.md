@@ -133,6 +133,8 @@ Dopo, nel contratto, due aggiunte di solo testo. Nel §5, "Come verificarle", c'
 
 > **Per Pansini e Rossi**: questa modifica cambia il cuore della vostra `SimilarMovieStrategy`. Leggete il §4 del contratto ("`similar`") e questa voce: all'esame dovete saper spiegare la formula e perché è fatta così (riassunto in fondo alla voce). Non dovete fare niente nel codice e il catalogo non va rigenerato.
 
+**Approvazione**: la modifica è stata proposta al gruppo sul branch `similar-generi`, con un documento che confrontava la nuova soluzione e quella semplice (pro, contro e lavoro in più). Con l'ok dei colleghi è entrata in `main` il 20/12/2026 (commit `6115709`); il branch è stato poi cancellato.
+
 **Problema**: con la sola cosine similarity i consigli mescolavano l'argomento con il registro del film e si facevano ingannare dalle parole del titolo, che sta nel testo degli embedding. Interstellar dava cartoni a tema spazio (*Escape from Planet Earth* al 3° posto), Toy Story dava horror con giocattoli (*Child's Play 2*, *Funny Games*), Monster House dava *Nightmare on Elm Street*, Water dava *Lady in the Water*, *Dark Water* e *Open Water*, The Running Man dava *Runner Runner* al primo posto, The Imitation Game dava *Spy Kids 3-D: Game Over*.
 
 **Prove**: per scegliere abbiamo scritto `scripts/check_similar.py`, che misura i primi 20 consigli di **tutti** i 4743 film e stampa un campione di 45 film da leggere a mano (i casi sopra più, per ogni genere, il film più votato e uno con i voti nella media del genere). Abbiamo provato o discusso e poi scartato:
@@ -189,3 +191,37 @@ Test verdi: AI 120 (erano 109), Core 165 senza toccarli. Provato anche nel sito.
 - i numeri sono stati scelti misurando su tutto il catalogo con `check_similar.py`, non a occhio;
 - l'architettura non è cambiata: grazie alla Strategy è cambiata solo una classe, e né l'endpoint né il Core se ne sono accorti;
 - sviluppo futuro: usare i dati degli utenti (filtraggio collaborativo, ad esempio con MovieLens), oppure un catalogo TMDB più grande, che le formule gestiscono da sole perché calcolano tutto dal catalogo.
+
+## 20/12/2026
+
+### 15. `core/.env.example` e una riga in meno nel `.dockerignore` dell'AI
+
+- **`core/.env.example`** (nuovo): il modello delle impostazioni del Core, da copiare in `core/.env`. Ha gli stessi nomi del `.env` (`SECRET_KEY`, `COOKIE_SECURE`, `TMDB_TOKEN`, più `AI_SERVICE_URL` commentato perché facoltativo), con i valori segreti vuoti e il comando per generare la `SECRET_KEY`. Il `.gitignore` esclude solo il file che si chiama esattamente `.env`, quindi questo va su git. Lo citerà il README.
+- **`ai-service/.dockerignore`**: tolta la riga `README.md`, rimasta da quando c'era il README dell'AI (voce 1).
+
+## 21/12/2026
+
+### 16. L'AI Service in Docker usa Python 3.14, come il Core
+
+**Problema**: il Dockerfile dell'AI partiva da `python:3.12-slim`, quello del Core da `python:3.14-slim`, e i venv in locale di tutti e due i servizi sono già sulla 3.14. Il motivo della 3.12 non era scritto da nessuna parte: probabilmente prudenza, perché un tempo PyTorch arrivava in ritardo sulle versioni nuove di Python. Oggi `torch==2.9.1` funziona anche con la 3.14, come mostravano già i test e gli script con il modello vero nel venv dell'AI.
+
+- **`ai-service/Dockerfile`**: `FROM python:3.14-slim`.
+
+Prova in Docker: l'immagine si ricostruisce senza errori (PyTorch, sentence-transformers e il modello si installano come prima), nel container c'è Python 3.14.11, l'AI carica il catalogo `50ace13fc9b2` e il modello in 3,6 s, `/health` risponde `ok`, e "similar" dà gli stessi consigli di prima (per Interstellar *The Martian*, *A.I.*, *Close Encounters of the Third Kind*). Provati anche "similar" e quiz dal sito. Quello che dice la voce 10 sulla 3.12 riguarda la prova del 16/12.
+
+### 17. Nel quiz il bollino dice "mood", con le maschere del teatro
+
+**Problema**: nel quiz la percentuale misura solo quanto il film è vicino al tono scelto. Generi, anni e durata sono filtri e non entrano nello score (contratto, §4). Il bollino però diceva "% match", come in "similar", e faceva pensare a "quanto il film rispetta le mie risposte": un film esatto con "49% match" sembrava un consiglio scarso.
+
+Abbiamo valutato di aggiungere allo score un punteggio per i filtri rispettati, senza cambiare la classifica, e l'abbiamo scartato. Tra gli esatti tutti i film avrebbero lo stesso bonus, quindi i numeri salirebbero senza dire niente di più; il peso del bonus sarebbe inventato; e per gli allentati quello che non rispettano lo dicono già la sezione "Expanding your search a bit" e le pillole dei filtri allargati. Abbiamo cambiato la parola, non il numero.
+
+- **`core/app/templates/partials/movie_card.html`**: con la nuova variabile facoltativa `mood` il bollino diventa "49% mood", con l'icona delle maschere e la spiegazione al passaggio del mouse ("Mood match: how close this movie is to the mood you picked"). Senza `mood` resta "49% match".
+- **`core/app/templates/feeling_lucky.html`**: passa `mood = true` ai film esatti e a quelli allentati. Nel benvenuto del quiz l'argomento "Mood" ha le maschere al posto della luna, che resta solo nelle statistiche ("About 3 evenings to go"), così nel sito ogni icona ha un solo significato.
+- **`core/app/templates/partials/icons.html`**: nuova icona `masks` (commedia e tragedia), nello stesso stile delle altre.
+- **`core/app/templates/partials/recommendations.html`**: commento con la variabile `mood`, che passa alle schede.
+- **`core/app/static/css/card.css`**: le maschere nel bollino sono un po' più piccole (14 px) delle altre icone.
+- **`core/tests/test_recommend.py`**: nei test del quiz "% match" diventa "% mood", e si controlla che nel quiz non compaia "% match" e in "similar" non compaia "% mood".
+
+Contratto, AI e classifica non cambiano. Test del Core: 165, tutti verdi.
+
+**Limite noto (sviluppo futuro)**: il tono misura l'argomento ma non il registro, come "similar" prima della voce 14. Con Dark & gritty, Mystery o Adventure, dal 1980 e al massimo 95 minuti, al secondo posto esce *The Book of Life*, un cartone per famiglie che parla di morte (keyword "afterlife", "day of the dead"). È un caso isolato: dei 257 film esatti 117 sono Animation o Family, ma nei primi 20 entra solo lui, e con il solo tono "dark" è 65° su 4743 e l'unico film per famiglie nei primi 100. Un'idea per il futuro è penalizzare i generi di registro (Animation, Family) per i toni cupi come "dark" e "tense", rimisurando tutti i 12 toni come fatto per "similar".
