@@ -176,7 +176,7 @@ async def feeling_lucky(
         request,
         "feeling_lucky.html",
         {
-            "title": "Feeling lucky - CineMatch",
+            "title": "Feeling lucky? - CineMatch",
             "submitted": submitted,
             "edit": edit,
             "form_error": form_error,
