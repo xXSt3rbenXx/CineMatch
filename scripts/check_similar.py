@@ -111,14 +111,15 @@ def main() -> int:
     # 1. Misure medie su tutto il catalogo. "uguali a oggi" = quanti dei primi consigli c'erano già oggi
     register = np.array([name in REGISTER_GENRES for name in catalog.genres])
     chosen = genres[:, None, :]
-    rows = np.arange(n)[:, None]
+    today_picked = versions["oggi"][0]
     say(f"\n=== Misure medie su tutti i {n} film")
     say(f"  {'versione':8} {'contenuto':>10} {'genere estraneo':>16} {'nessun genere':>14} {'voto':>6} {'voti (mediana)':>15} {'uguali a oggi':>14}")
     for name, (picked, _) in versions.items():
         cosine = np.einsum("ij,ikj->ik", catalog.embeddings, catalog.embeddings[picked])
         extra_register = (genres[picked][:, :, register] & ~chosen[:, :, register]).any(axis=2)
         overlap = genre_overlap(chosen, genres[picked])
-        same = (versions["oggi"][0][rows, :, None] == picked[:, None, :]).any(axis=1)
+        # Per ogni film: [i, j, k] = il j-esimo consiglio di oggi è il k-esimo di questa versione
+        same = (today_picked[:, :, None] == picked[:, None, :]).any(axis=1)
         say(f"  {name:8} {cosine.mean() * 100:9.1f}% {extra_register.mean() * 100:15.1f}%"
             f" {(overlap == 0).mean() * 100:13.1f}% {corrected[picked].mean():6.2f}"
             f" {np.median(catalog.vote_counts[picked], axis=1).mean():15.0f} {same.mean() * 100:13.1f}%")
