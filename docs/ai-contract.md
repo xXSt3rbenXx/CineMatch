@@ -204,7 +204,7 @@ L'embedding di un film non contiene solo la sinossi: contiene titolo, `Genres: �
 I due controlli li fa `scripts/check_tones.py`, che usa il modello vero e il catalogo. Si lancia dalla cartella principale con il Python dell'AI, `ai-service\.venv\Scripts\python scripts\check_tones.py`. Le opzioni `--top` e `--tone` scelgono quanti film mostrare e quale tono. Se due toni sono troppo vicini, lo script esce con codice 1.
 
 ### Frasi in uso
-Le keywords sono state verificate sul catalogo: ognuna compare in almeno 10 film.
+Le keywords sono state verificate sul catalogo: ognuna compare in almeno 10 film, tranne `parallel world` che è in 9.
 
 - **light**: "A group of friends get into hilarious misadventures on a road trip. Keywords: friendship, best friend, group of friends, road trip, party, holiday."
 - **tense**: "A detective races against time to stop a ruthless killer before he strikes again. Keywords: murder, serial killer, suspense, kidnapping, hostage, race against time."
@@ -304,7 +304,7 @@ Questo elenco è il minimo indispensabile: ogni nuova funzione, correzione o cas
 - `dataset/catalog/` non è nel repository: dopo il pull **ognuno rilancia** `build_catalog.py` completo (non `--catalog-only`) con il Python dell'AI, dalla cartella principale: `ai-service\.venv\Scripts\python scripts\build_catalog.py`.
 
 ### Ordinamento di `similar` con generi e voto (fatto)
-Con la sola cosine similarity i consigli mescolavano argomento e registro (Interstellar → cartoni a tema spazio, Toy Story → horror) e si facevano ingannare dalle parole del titolo (Water → *Lady in the Water*, The Running Man → *Runner Runner*). Ora lo `score` di `similar` tiene conto anche dei generi e del voto (§4).
+Con la sola cosine similarity i consigli mescolavano argomento e registro (Interstellar → *Escape from Planet Earth*, Toy Story → horror) e si facevano ingannare dalle parole del titolo (Water → *Lady in the Water*, The Running Man → *Runner Runner*). Ora lo `score` di `similar` tiene conto anche dei generi e del voto (§4).
 - `scripts/check_similar.py` confronta, su tutti i 4743 film, i primi 20 consigli di prima (sola cosine) con quelli del servizio, che chiama direttamente. I consigli con un genere "di registro" (Animation, Family, Comedy, Horror, Documentary) che il film scelto non ha scendono dal 28,0% al 13,2%, quelli senza nessun genere in comune dal 21,7% al 3,4%; la somiglianza media di descrizione cala poco (dal 48,7% al 46,5%) e il voto medio dei consigli sale (da 6,44 a 6,63). Lo script stampa anche, per un campione di 45 film, i primi consigli delle due versioni affiancati (uso: `ai-service\.venv\Scripts\python scripts\check_similar.py --out prova_similar.txt`, oppure `--movie <id>` per singoli film).
 - Il gruppo dei 100 serve a non perdere l'argomento: generi e voto riordinano film già simili per descrizione, non ne portano di lontani.
 - Il formato della risposta non cambia e il catalogo non va rigenerato: cambia solo il significato di `score` in `similar`, e l'AI ora legge anche `vote_average`. Il Core non cambia.

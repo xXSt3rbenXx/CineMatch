@@ -29,7 +29,7 @@ CineMatch/
 │   ├── tests/            AI tests (pytest, small fake catalog)
 │   └── Dockerfile
 ├── scripts/              catalog generation and support scripts
-├── dataset/              TMDB 5000 CSV files and generated catalog (not in git)
+├── dataset/              TMDB 5000 CSV files and, after the build, the generated catalog (catalog/, not in git)
 ├── docs/ai-contract.md   contract between Core and AI
 └── docker-compose.yml
 ```
@@ -38,7 +38,7 @@ CineMatch/
 
 - **Python 3.14**: always needed to generate the catalog, and to run the services without Docker.
 - **Docker Desktop** (or Docker Engine with Compose), to run with Docker.
-- The **TMDB 5000 Movie Dataset** from [Kaggle](https://www.kaggle.com/datasets/tmdb/tmdb-movie-metadata): the files `tmdb_5000_movies.csv` and `tmdb_5000_credits.csv`.
+- The **TMDB 5000 Movie Dataset** is already in `dataset/` (source: [Kaggle](https://www.kaggle.com/datasets/tmdb/tmdb-movie-metadata)), no download needed.
 - Optional: a [TMDB](https://www.themoviedb.org/settings/api) token (API Read Access Token) to see the posters.
 
 Commands are written for Windows (PowerShell), from the repository root. On macOS and Linux use `.venv/bin/python` instead of `.venv\Scripts\python`.
@@ -56,7 +56,7 @@ cd ..
 
 `requirements-dev.txt` installs the service dependencies (CPU-only PyTorch) plus the test dependencies.
 
-Then put the two Kaggle CSV files in `dataset/` and generate the catalog:
+Then generate the catalog from the two CSV files in `dataset/`:
 
 ```powershell
 ai-service\.venv\Scripts\python scripts\build_catalog.py
